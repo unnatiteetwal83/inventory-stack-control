@@ -263,7 +263,7 @@ app.get("/api/db-test", async (req, res) => {
 });
 
 // Get inventory items with search, filters, sorting and pagination
-app.post(
+app.get(
     "/api/items",
     authenticateToken,
     authorizeRole("manager"),
@@ -478,9 +478,13 @@ app.post(
 
     
 
-// Add a new inventory item
-app.post("/api/items", async (req, res) => {
-    try {
+
+// Add a new inventory item and record its creation event
+app.post(
+    "/api/items",
+    authenticateToken,
+    authorizeRole("manager"),
+    async (req, res) => {
         const {
             sku,
             name,
@@ -490,7 +494,6 @@ app.post("/api/items", async (req, res) => {
             reorder_level
         } = req.body;
 
-        // Validate required fields
         if (!sku || !name || !uom) {
             return res.status(400).json({
                 success: false,
@@ -498,7 +501,6 @@ app.post("/api/items", async (req, res) => {
             });
         }
 
-        // Validate reorder level
         const reorderLevel =
             reorder_level === undefined ? 0 : Number(reorder_level);
 
@@ -509,50 +511,84 @@ app.post("/api/items", async (req, res) => {
             });
         }
 
-        const result = await pool.query(
-            `INSERT INTO items
-            (sku, name, description, uom, category_id, reorder_level)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            RETURNING *`,
-            [
-                sku.trim(),
-                name.trim(),
-                description || null,
-                uom.trim(),
-                category_id || null,
-                reorderLevel
-            ]
-        );
+        let client;
 
-        res.status(201).json({
-            success: true,
-            message: "Inventory item added successfully!",
-            item: result.rows[0]
-        });
+        try {
+            client = await pool.connect();
+            await client.query("BEGIN");
 
-    } catch (error) {
-        console.error("Add item error:", error.message);
+            const result = await client.query(
+                `INSERT INTO items
+                (sku, name, description, uom, category_id, reorder_level)
+                VALUES ($1, $2, $3, $4, $5, $6)
+                RETURNING *`,
+                [
+                    sku.trim(),
+                    name.trim(),
+                    description || null,
+                    uom.trim(),
+                    category_id || null,
+                    reorderLevel
+                ]
+            );
 
-        if (error.code === "23505") {
-            return res.status(409).json({
-                success: false,
-                message: "SKU already exists"
+            const item = result.rows[0];
+
+            await client.query(
+                `INSERT INTO item_events
+                (item_id, event_type, field_name, old_value, new_value, note, actor_id)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+                [
+                    item.id,
+                    "created",
+                    "item",
+                    null,
+                    `${item.sku} - ${item.name}`,
+                    "Inventory item created",
+                    req.user.id
+                ]
+            );
+
+            await client.query("COMMIT");
+
+            res.status(201).json({
+                success: true,
+                message: "Inventory item added successfully!",
+                item
             });
-        }
 
-        if (error.code === "23503") {
-            return res.status(400).json({
+        } catch (error) {
+            if (client) {
+                await client.query("ROLLBACK");
+            }
+
+            console.error("Add item error:", error.message);
+
+            if (error.code === "23505") {
+                return res.status(409).json({
+                    success: false,
+                    message: "SKU already exists"
+                });
+            }
+
+            if (error.code === "23503") {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid category or user ID"
+                });
+            }
+
+            res.status(500).json({
                 success: false,
-                message: "Invalid category ID"
+                message: "Failed to add inventory item"
             });
-        }
 
-        res.status(500).json({
-            success: false,
-            message: "Failed to add inventory item"
-        });
+        } finally {
+            if (client) client.release();
+        }
     }
-});
+);
+
 
 // Bulk import inventory items from CSV
 app.post(
