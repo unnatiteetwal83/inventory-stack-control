@@ -276,6 +276,126 @@ app.post("/api/stock/receipt", async (req, res) => {
     }
 });
 
+ // Record stock issue
+app.post("/api/stock/issue", async (req, res) => {
+    const { item_id, location_id, quantity, reason } = req.body;
+
+    if (!item_id || !location_id || quantity === undefined) {
+        return res.status(400).json({
+            success: false,
+            message: "Item ID, location ID and quantity are required"
+        });
+    }
+
+    const issueQuantity = Number(quantity);
+
+    if (!Number.isFinite(issueQuantity) || issueQuantity <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: "Quantity must be greater than zero"
+        });
+    }
+
+    let client;
+
+    try {
+        client = await pool.connect();
+
+        await client.query("BEGIN");
+
+        // Lock item row to prevent concurrent stock issues
+        const itemResult = await client.query(
+            `SELECT id FROM items
+             WHERE id = $1 AND is_archived = FALSE
+             FOR UPDATE`,
+            [item_id]
+        );
+
+        if (itemResult.rows.length === 0) {
+            await client.query("ROLLBACK");
+            return res.status(404).json({
+                success: false,
+                message: "Active inventory item not found"
+            });
+        }
+
+        // Verify location
+        const locationResult = await client.query(
+            `SELECT id FROM locations WHERE id = $1`,
+            [location_id]
+        );
+
+        if (locationResult.rows.length === 0) {
+            await client.query("ROLLBACK");
+            return res.status(404).json({
+                success: false,
+                message: "Warehouse location not found"
+            });
+        }
+
+        // Calculate stock at the selected location
+        const stockResult = await client.query(
+            `SELECT COALESCE(SUM(
+                CASE
+                    WHEN movement_type = 'receipt' THEN quantity
+                    WHEN movement_type = 'issue' THEN -quantity
+                    ELSE 0
+                END
+            ), 0) AS available_stock
+            FROM stock_movements
+            WHERE item_id = $1 AND location_id = $2`,
+            [item_id, location_id]
+        );
+
+        const availableStock = Number(stockResult.rows[0].available_stock);
+
+        if (issueQuantity > availableStock) {
+            await client.query("ROLLBACK");
+            return res.status(400).json({
+                success: false,
+                message: "Insufficient stock",
+                available_stock: availableStock,
+                requested_quantity: issueQuantity
+            });
+        }
+
+        // Save issue in stock ledger
+        const result = await client.query(
+            `INSERT INTO stock_movements
+            (item_id, movement_type, quantity, location_id, reason, recorded_by)
+            VALUES ($1, 'issue', $2, $3, $4, NULL)
+            RETURNING *`,
+            [item_id, issueQuantity, location_id, reason || null]
+        );
+
+        await client.query("COMMIT");
+
+        res.status(201).json({
+            success: true,
+            message: "Stock issued successfully!",
+            movement: result.rows[0],
+            remaining_stock: availableStock - issueQuantity
+        });
+
+    } catch (error) {
+        if (client) {
+            await client.query("ROLLBACK").catch(() => {});
+        }
+
+        console.error("Stock issue error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to issue stock"
+        });
+
+    } finally {
+        if (client) {
+            client.release();
+        }
+    }
+});
+
  // Get all categories
 app.get("/api/categories", async (req, res) => {
     try {
