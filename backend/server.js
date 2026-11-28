@@ -1794,6 +1794,81 @@ app.post(
 );
 // Check whether staff is assigned to the requested locations
 
+// Dashboard summary API
+app.get(
+    "/api/dashboard",
+    authenticateToken,
+    authorizeRole("manager"),
+    async (req, res) => {
+        try {
+            const summary = await pool.query(`
+                SELECT
+                    (SELECT COUNT(*)
+                     FROM items
+                     WHERE is_archived = FALSE) AS active_items,
+
+                    (SELECT COUNT(*)
+                     FROM (
+                         SELECT i.id
+                         FROM items i
+                         LEFT JOIN stock_movements sm
+                         ON sm.item_id = i.id
+                         WHERE i.is_archived = FALSE
+                         GROUP BY i.id, i.reorder_level
+                         HAVING COALESCE(SUM(
+                             CASE
+                                 WHEN sm.movement_type = 'receipt'
+                                 THEN sm.quantity
+                                 WHEN sm.movement_type = 'issue'
+                                 THEN -sm.quantity
+                                 WHEN sm.movement_type = 'transfer'
+                                 THEN
+                                     CASE
+                                         WHEN sm.destination_location_id IS NOT NULL
+                                         THEN sm.quantity
+                                         ELSE -sm.quantity
+                                     END
+                                 WHEN sm.movement_type = 'adjustment'
+                                 THEN
+                                     CASE
+                                         WHEN sm.adjustment_direction = 'increase'
+                                         THEN sm.quantity
+                                         WHEN sm.adjustment_direction = 'decrease'
+                                         THEN -sm.quantity
+                                         ELSE 0
+                                     END
+                                 ELSE 0
+                             END
+                         ), 0) <= i.reorder_level
+                     ) low_stock) AS low_stock_items,
+
+                    (SELECT COUNT(*)
+                     FROM stock_movements
+                     WHERE created_at::date = CURRENT_DATE)
+                     AS movements_today,
+
+                    (SELECT COUNT(DISTINCT item_id)
+                     FROM stock_movements
+                     WHERE created_at >= CURRENT_DATE - INTERVAL '7 days')
+                     AS items_moved_this_week
+            `);
+
+            res.json({
+                success: true,
+                summary: summary.rows[0]
+            });
+
+        } catch (error) {
+            console.error("Dashboard error:", error.message);
+
+            res.status(500).json({
+                success: false,
+                message: "Failed to fetch dashboard data"
+            });
+        }
+    }
+);
+
 const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
