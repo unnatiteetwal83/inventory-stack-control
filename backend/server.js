@@ -2,14 +2,21 @@
 const express = require("express");
 const cors = require("cors");
 const pool = require("./db");
-
+const multer = require("multer");
+const csv = require("csv-parser");
+const { Readable } = require("stream");
 require("dotenv").config();
 
 const app = express();
 
 app.use(cors());
 app.use(express.json());
-
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+        fileSize: 5 * 1024 * 1024
+    }
+});
 // Check API status
 app.get("/api/health", (req, res) => {
     res.json({
@@ -38,48 +45,203 @@ app.get("/api/db-test", async (req, res) => {
     }
 });
 
-// Get all active inventory items
+// Get inventory items with search, filters, sorting and pagination
 app.get("/api/items", async (req, res) => {
     try {
-        const result = await pool.query(`
-            SELECT
-                i.id,
-                i.sku,
-                i.name,
-                i.description,
-                i.uom,
-                i.reorder_level,
-                i.category_id,
-                c.name AS category_name,
-                COALESCE(stock.total_stock, 0) AS total_stock,
-                i.created_at,
-                i.updated_at
-            FROM items i
-            LEFT JOIN categories c
-                ON i.category_id = c.id
-            LEFT JOIN (
+        const {
+            search = "",
+            category_id,
+            location_id,
+            archived = "false",
+            low_stock = "false",
+            sort_by = "name",
+            sort_order = "asc",
+            page = "1",
+            limit = "10"
+        } = req.query;
+
+        const pageNumber = Math.max(1, parseInt(page, 10) || 1);
+        const pageLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
+        const offset = (pageNumber - 1) * pageLimit;
+
+        const allowedSortFields = {
+            name: "name",
+            on_hand: "on_hand",
+            reorder_level: "reorder_level"
+        };
+
+        const sortColumn = allowedSortFields[sort_by] || "name";
+        const sortDirection =
+            sort_order.toLowerCase() === "desc" ? "DESC" : "ASC";
+
+        const values = [];
+        const conditions = [];
+
+        const addCondition = (condition, value) => {
+            values.push(value);
+            conditions.push(condition.replace("?", `$${values.length}`));
+        };
+
+        if (archived === "true") {
+            conditions.push("i.is_archived = TRUE");
+        } else if (archived === "all") {
+            // Include both active and archived items
+        } else {
+            conditions.push("i.is_archived = FALSE");
+        }
+
+        if (search.trim()) {
+            addCondition(
+                "(i.name ILIKE ? OR i.sku ILIKE ?)",
+                `%${search.trim()}%`
+            );
+            const searchParam = values.length;
+            conditions[conditions.length - 1] =
+                `(i.name ILIKE $${searchParam} OR i.sku ILIKE $${searchParam})`;
+        }
+
+        if (category_id) {
+            addCondition("i.category_id = ?", category_id);
+        }
+
+        if (location_id) {
+            addCondition(
+                `EXISTS (
+                    SELECT 1 FROM stock_movements lm
+                    WHERE lm.item_id = i.id
+                    AND (
+                        lm.location_id = ?
+                        OR lm.source_location_id = ?
+                        OR lm.destination_location_id = ?
+                    )
+                )`,
+                location_id
+            );
+
+            const locationParam = values.length;
+            conditions[conditions.length - 1] =
+                `EXISTS (
+                    SELECT 1 FROM stock_movements lm
+                    WHERE lm.item_id = i.id
+                    AND (
+                        lm.location_id = $${locationParam}
+                        OR lm.source_location_id = $${locationParam}
+                        OR lm.destination_location_id = $${locationParam}
+                    )
+                )`;
+        }
+
+        const whereClause = conditions.length
+            ? `WHERE ${conditions.join(" AND ")}`
+            : "";
+
+        const stockQuery = `
+            WITH stock_by_location AS (
                 SELECT
                     item_id,
-                    SUM(
+                    location_id,
+                    SUM(stock_change) AS current_stock
+                FROM (
+                    SELECT
+                        item_id,
+                        location_id,
                         CASE
-                            WHEN movement_type = 'receipt'
+                            WHEN movement_type = 'receipt' THEN quantity
+                            WHEN movement_type = 'issue' THEN -quantity
+                            WHEN movement_type = 'adjustment'
+                                AND adjustment_direction = 'increase'
                                 THEN quantity
-                            WHEN movement_type = 'issue'
+                            WHEN movement_type = 'adjustment'
+                                AND adjustment_direction = 'decrease'
                                 THEN -quantity
                             ELSE 0
-                        END
-                    ) AS total_stock
-                FROM stock_movements
+                        END AS stock_change
+                    FROM stock_movements
+                    WHERE location_id IS NOT NULL
+
+                    UNION ALL
+
+                    SELECT
+                        item_id,
+                        source_location_id AS location_id,
+                        -quantity AS stock_change
+                    FROM stock_movements
+                    WHERE movement_type = 'transfer'
+
+                    UNION ALL
+
+                    SELECT
+                        item_id,
+                        destination_location_id AS location_id,
+                        quantity AS stock_change
+                    FROM stock_movements
+                    WHERE movement_type = 'transfer'
+                ) movements
+                GROUP BY item_id, location_id
+            ),
+            item_stock AS (
+                SELECT
+                    item_id,
+                    SUM(current_stock) AS total_stock
+                FROM stock_by_location
                 GROUP BY item_id
-            ) stock
-                ON i.id = stock.item_id
-            WHERE i.is_archived = FALSE
-            ORDER BY i.created_at DESC;
-        `);
+            ),
+            filtered_items AS (
+                SELECT
+                    i.id,
+                    i.sku,
+                    i.name,
+                    i.description,
+                    i.uom,
+                    i.reorder_level,
+                    i.category_id,
+                    c.name AS category_name,
+                    COALESCE(s.total_stock, 0) AS on_hand,
+                    i.is_archived,
+                    i.created_at,
+                    i.updated_at
+                FROM items i
+                LEFT JOIN categories c ON c.id = i.category_id
+                LEFT JOIN item_stock s ON s.item_id = i.id
+                ${whereClause}
+            )
+        `;
+
+        let finalWhere = "";
+
+        if (low_stock === "true") {
+            finalWhere = "WHERE on_hand <= reorder_level";
+        }
+
+        const countResult = await pool.query(
+            `${stockQuery}
+             SELECT COUNT(*) AS total
+             FROM filtered_items
+             ${finalWhere}`,
+            values
+        );
+
+        const totalMatches = Number(countResult.rows[0].total);
+
+        const dataValues = [...values, pageLimit, offset];
+
+        const result = await pool.query(
+            `${stockQuery}
+             SELECT *
+             FROM filtered_items
+             ${finalWhere}
+             ORDER BY ${sortColumn} ${sortDirection}, id ASC
+             LIMIT $${dataValues.length - 1}
+             OFFSET $${dataValues.length}`,
+            dataValues
+        );
 
         res.status(200).json({
             success: true,
-            count: result.rows.length,
+            total_matches: totalMatches,
+            page: pageNumber,
+            limit: pageLimit,
+            total_pages: Math.ceil(totalMatches / pageLimit),
             items: result.rows
         });
 
@@ -92,6 +254,8 @@ app.get("/api/items", async (req, res) => {
         });
     }
 });
+
+    
 
 // Add a new inventory item
 app.post("/api/items", async (req, res) => {
@@ -169,11 +333,125 @@ app.post("/api/items", async (req, res) => {
     }
 });
 
+// Bulk import inventory items from CSV
+app.post("/api/items/import", upload.single("file"), async (req, res) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({
+                success: false,
+                message: "Please upload a CSV file using the file field"
+            });
+        }
+
+        if (!req.file.originalname.toLowerCase().endsWith(".csv")) {
+            return res.status(400).json({
+                success: false,
+                message: "Only CSV files are allowed"
+            });
+        }
+
+        const rows = [];
+        const parser = Readable
+            .from(req.file.buffer)
+            .pipe(csv());
+
+        for await (const row of parser) {
+            rows.push(row);
+        }
+
+        if (rows.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "CSV file is empty"
+            });
+        }
+
+        let importedCount = 0;
+        const failedRows = [];
+
+        for (let i = 0; i < rows.length; i++) {
+            const row = rows[i];
+            const rowNumber = i + 2;
+
+            try {
+                const sku = row.sku?.trim();
+                const name = row.name?.trim();
+                const description = row.description?.trim() || null;
+                const uom = row.uom?.trim();
+                const categoryId = row.category_id?.trim() || null;
+
+                const reorderLevel =
+                    row.reorder_level?.trim() === undefined ||
+                    row.reorder_level?.trim() === ""
+                        ? 0
+                        : Number(row.reorder_level);
+
+                if (!sku || !name || !uom) {
+                    throw new Error("SKU, name and UOM are required");
+                }
+
+                if (!Number.isFinite(reorderLevel) || reorderLevel < 0) {
+                    throw new Error("Invalid reorder level");
+                }
+
+                await pool.query(
+                    `INSERT INTO items
+                    (sku, name, description, uom, category_id, reorder_level)
+                    VALUES ($1, $2, $3, $4, $5, $6)`,
+                    [
+                        sku,
+                        name,
+                        description,
+                        uom,
+                        categoryId,
+                        reorderLevel
+                    ]
+                );
+
+                importedCount++;
+
+            } catch (error) {
+                let reason = error.message;
+
+                if (error.code === "23505") {
+                    reason = "SKU already exists";
+                } else if (error.code === "23503") {
+                    reason = "Invalid category ID";
+                }
+
+                failedRows.push({
+                    row: rowNumber,
+                    sku: row.sku || null,
+                    reason
+                });
+            }
+        }
+
+        res.status(200).json({
+            success: true,
+            message: "CSV import processing completed",
+            total_rows: rows.length,
+            imported: importedCount,
+            failed: failedRows.length,
+            failed_rows: failedRows
+        });
+
+    } catch (error) {
+        console.error("CSV import error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to process CSV file"
+        });
+    }
+});
+
+// Record stock receipt
+
 // Record stock receipt
 app.post("/api/stock/receipt", async (req, res) => {
     const { item_id, location_id, quantity, reason } = req.body;
 
-    // Validate required fields
     if (!item_id || !location_id || quantity === undefined) {
         return res.status(400).json({
             success: false,
@@ -194,26 +472,23 @@ app.post("/api/stock/receipt", async (req, res) => {
 
     try {
         client = await pool.connect();
-
         await client.query("BEGIN");
 
-        // Verify item exists and is active
         const itemResult = await client.query(
             `SELECT id FROM items
-             WHERE id = $1 AND is_archived = FALSE`,
+             WHERE id = $1 AND is_archived = FALSE
+             FOR UPDATE`,
             [item_id]
         );
 
         if (itemResult.rows.length === 0) {
             await client.query("ROLLBACK");
-
             return res.status(404).json({
                 success: false,
                 message: "Active inventory item not found"
             });
         }
 
-        // Verify warehouse location exists
         const locationResult = await client.query(
             `SELECT id FROM locations WHERE id = $1`,
             [location_id]
@@ -221,25 +496,18 @@ app.post("/api/stock/receipt", async (req, res) => {
 
         if (locationResult.rows.length === 0) {
             await client.query("ROLLBACK");
-
             return res.status(404).json({
                 success: false,
                 message: "Warehouse location not found"
             });
         }
 
-        // Insert immutable stock ledger entry
         const result = await client.query(
             `INSERT INTO stock_movements
              (item_id, movement_type, quantity, location_id, reason, recorded_by)
              VALUES ($1, 'receipt', $2, $3, $4, NULL)
              RETURNING *`,
-            [
-                item_id,
-                receivedQuantity,
-                location_id,
-                reason || null
-            ]
+            [item_id, receivedQuantity, location_id, reason || null]
         );
 
         await client.query("COMMIT");
@@ -257,13 +525,6 @@ app.post("/api/stock/receipt", async (req, res) => {
 
         console.error("Stock receipt error:", error.message);
 
-        if (error.code === "23503") {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid item or location ID"
-            });
-        }
-
         res.status(500).json({
             success: false,
             message: "Failed to record stock receipt"
@@ -275,6 +536,7 @@ app.post("/api/stock/receipt", async (req, res) => {
         }
     }
 });
+
 
  // Record stock issue
 app.post("/api/stock/issue", async (req, res) => {
@@ -300,10 +562,8 @@ app.post("/api/stock/issue", async (req, res) => {
 
     try {
         client = await pool.connect();
-
         await client.query("BEGIN");
 
-        // Lock item row to prevent concurrent stock issues
         const itemResult = await client.query(
             `SELECT id FROM items
              WHERE id = $1 AND is_archived = FALSE
@@ -319,7 +579,6 @@ app.post("/api/stock/issue", async (req, res) => {
             });
         }
 
-        // Verify location
         const locationResult = await client.query(
             `SELECT id FROM locations WHERE id = $1`,
             [location_id]
@@ -333,7 +592,6 @@ app.post("/api/stock/issue", async (req, res) => {
             });
         }
 
-        // Calculate stock at the selected location
         const stockResult = await client.query(
             `SELECT COALESCE(SUM(
                 CASE
@@ -347,7 +605,9 @@ app.post("/api/stock/issue", async (req, res) => {
             [item_id, location_id]
         );
 
-        const availableStock = Number(stockResult.rows[0].available_stock);
+        const availableStock = Number(
+            stockResult.rows[0].available_stock
+        );
 
         if (issueQuantity > availableStock) {
             await client.query("ROLLBACK");
@@ -359,7 +619,6 @@ app.post("/api/stock/issue", async (req, res) => {
             });
         }
 
-        // Save issue in stock ledger
         const result = await client.query(
             `INSERT INTO stock_movements
             (item_id, movement_type, quantity, location_id, reason, recorded_by)
@@ -395,6 +654,7 @@ app.post("/api/stock/issue", async (req, res) => {
         }
     }
 });
+
 // Get stock movement history for an item
 app.get("/api/items/:id/movements", async (req, res) => {
     const { id } = req.params;
