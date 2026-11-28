@@ -581,6 +581,166 @@ app.post("/api/stock/transfer", async (req, res) => {
         }
     }
 });
+
+// Adjust stock with mandatory reason
+app.post("/api/stock/adjustment", async (req, res) => {
+    const {
+        item_id,
+        location_id,
+        quantity,
+        direction,
+        reason
+    } = req.body;
+
+    if (!item_id || !location_id || quantity === undefined ||
+        !direction || !reason || !reason.trim()) {
+        return res.status(400).json({
+            success: false,
+            message: "Item, location, quantity, direction and reason are required"
+        });
+    }
+
+    const adjustmentQuantity = Number(quantity);
+
+    if (!Number.isFinite(adjustmentQuantity) || adjustmentQuantity <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: "Quantity must be greater than zero"
+        });
+    }
+
+    if (!["increase", "decrease"].includes(direction)) {
+        return res.status(400).json({
+            success: false,
+            message: "Direction must be increase or decrease"
+        });
+    }
+
+    let client;
+
+    try {
+        client = await pool.connect();
+        await client.query("BEGIN");
+
+        // Lock item to prevent concurrent stock changes
+        const itemResult = await client.query(
+            `SELECT id FROM items
+             WHERE id = $1 AND is_archived = FALSE
+             FOR UPDATE`,
+            [item_id]
+        );
+
+        if (itemResult.rows.length === 0) {
+            throw new Error("Active inventory item not found");
+        }
+
+        // Verify warehouse location
+        const locationResult = await client.query(
+            `SELECT id FROM locations WHERE id = $1`,
+            [location_id]
+        );
+
+        if (locationResult.rows.length === 0) {
+            throw new Error("Warehouse location not found");
+        }
+
+        // Calculate current stock including transfers and adjustments
+        const stockResult = await client.query(
+            `SELECT COALESCE(SUM(
+                CASE
+                    WHEN movement_type = 'receipt'
+                        AND location_id = $2 THEN quantity
+                    WHEN movement_type = 'issue'
+                        AND location_id = $2 THEN -quantity
+                    WHEN movement_type = 'transfer'
+                        AND source_location_id = $2 THEN -quantity
+                    WHEN movement_type = 'transfer'
+                        AND destination_location_id = $2 THEN quantity
+                    WHEN movement_type = 'adjustment'
+                        AND location_id = $2
+                        AND adjustment_direction = 'increase' THEN quantity
+                    WHEN movement_type = 'adjustment'
+                        AND location_id = $2
+                        AND adjustment_direction = 'decrease' THEN -quantity
+                    ELSE 0
+                END
+            ), 0) AS available_stock
+            FROM stock_movements
+            WHERE item_id = $1`,
+            [item_id, location_id]
+        );
+
+        const availableStock = Number(
+            stockResult.rows[0].available_stock
+        );
+
+        if (direction === "decrease" &&
+            adjustmentQuantity > availableStock) {
+            await client.query("ROLLBACK");
+
+            return res.status(400).json({
+                success: false,
+                message: "Adjustment cannot make stock negative",
+                available_stock: availableStock,
+                requested_quantity: adjustmentQuantity
+            });
+        }
+
+        const adjustmentResult = await client.query(
+            `INSERT INTO stock_movements
+            (
+                item_id,
+                movement_type,
+                quantity,
+                location_id,
+                adjustment_direction,
+                reason,
+                recorded_by
+            )
+            VALUES ($1, 'adjustment', $2, $3, $4, $5, NULL)
+            RETURNING *`,
+            [
+                item_id,
+                adjustmentQuantity,
+                location_id,
+                direction,
+                reason.trim()
+            ]
+        );
+
+        await client.query("COMMIT");
+
+        const newStock = direction === "increase"
+            ? availableStock + adjustmentQuantity
+            : availableStock - adjustmentQuantity;
+
+        res.status(201).json({
+            success: true,
+            message: "Stock adjusted successfully!",
+            movement: adjustmentResult.rows[0],
+            previous_stock: availableStock,
+            current_stock: newStock
+        });
+
+    } catch (error) {
+        if (client) {
+            await client.query("ROLLBACK").catch(() => {});
+        }
+
+        console.error("Stock adjustment error:", error.message);
+
+        res.status(400).json({
+            success: false,
+            message: error.message || "Failed to adjust stock"
+        });
+
+    } finally {
+        if (client) {
+            client.release();
+        }
+    }
+});
+
  // Get all categories
 app.get("/api/categories", async (req, res) => {
     try {
