@@ -5,6 +5,8 @@ const pool = require("./db");
 const multer = require("multer");
 const csv = require("csv-parser");
 const { Readable } = require("stream");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
 require("dotenv").config();
 
 const app = express();
@@ -17,6 +19,211 @@ const upload = multer({
         fileSize: 5 * 1024 * 1024
     }
 });
+// Register new staff user
+app.post("/api/auth/register", async (req, res) => {
+    try {
+        const { name, email, password } = req.body;
+
+        if (!name || !email || !password) {
+            return res.status(400).json({
+                success: false,
+                message: "Name, email and password are required"
+            });
+        }
+
+        if (password.length < 8) {
+            return res.status(400).json({
+                success: false,
+                message: "Password must be at least 8 characters"
+            });
+        }
+
+        const existingUser = await pool.query(
+            "SELECT id FROM app_users WHERE LOWER(email) = LOWER($1)",
+            [email.trim()]
+        );
+
+        if (existingUser.rows.length > 0) {
+            return res.status(409).json({
+                success: false,
+                message: "Email already registered"
+            });
+        }
+
+        const passwordHash = await bcrypt.hash(password, 10);
+
+        const result = await pool.query(
+            `INSERT INTO app_users (name, email, password_hash, role)
+             VALUES ($1, $2, $3, 'staff')
+             RETURNING id, name, email, role`,
+            [name.trim(), email.trim().toLowerCase(), passwordHash]
+        );
+
+        res.status(201).json({
+            success: true,
+            message: "Staff registered successfully",
+            user: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Registration error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Registration failed"
+        });
+    }
+});
+// Login user
+app.post("/api/auth/login", async (req, res) => {
+    try {
+        const { email, password } = req.body;
+
+        if (!email || !password) {
+            return res.status(400).json({
+                success: false,
+                message: "Email and password are required"
+            });
+        }
+
+        const result = await pool.query(
+            `SELECT id, name, email, password_hash, role
+             FROM app_users
+             WHERE LOWER(email) = LOWER($1)`,
+            [email.trim()]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid email or password"
+            });
+        }
+
+        const user = result.rows[0];
+
+        const isMatch = await bcrypt.compare(
+            password,
+            user.password_hash
+        );
+
+        if (!isMatch) {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid email or password"
+            });
+        }
+
+        const token = jwt.sign(
+            {
+                id: user.id,
+                role: user.role
+            },
+            process.env.JWT_SECRET,
+            { expiresIn: "1d" }
+        );
+
+        res.json({
+            success: true,
+            message: "Login successful",
+            token,
+            user: {
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                role: user.role
+            }
+        });
+
+    } catch (error) {
+        console.error("Login error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Login failed"
+        });
+    }
+});
+// Verify JWT authentication
+const authenticateToken = (req, res, next) => {
+    const authHeader = req.headers["authorization"];
+    const token = authHeader && authHeader.split(" ")[1];
+
+    if (!token) {
+        return res.status(401).json({
+            success: false,
+            message: "Access token required"
+        });
+    }
+
+    jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
+        if (err) {
+            return res.status(403).json({
+                success: false,
+                message: "Invalid or expired token"
+            });
+        }
+
+        req.user = user;
+        next();
+    });
+};// Check user role
+const authorizeRole = (...allowedRoles) => {
+    return (req, res, next) => {
+        if (!allowedRoles.includes(req.user.role)) {
+            return res.status(403).json({
+                success: false,
+                message: "Access denied: insufficient permissions"
+            });
+        }
+
+        next();
+    };
+};
+// Check whether staff is assigned to the requested locations
+const checkAssignedLocation = async (req, res, next) => {
+    try {
+        // Managers can access all locations
+        if (req.user.role === "manager") {
+            return next();
+        }
+
+        const locationIds = [
+            req.body.location_id,
+            req.body.source_location_id,
+            req.body.destination_location_id
+        ].filter(Boolean);
+
+        if (locationIds.length === 0) {
+            return next();
+        }
+
+        const result = await pool.query(
+            `SELECT location_id
+             FROM user_locations
+             WHERE user_id = $1
+             AND location_id = ANY($2::uuid[])`,
+            [req.user.id, [...new Set(locationIds)]]
+        );
+
+        if (result.rows.length !== new Set(locationIds).size) {
+            return res.status(403).json({
+                success: false,
+                message: "Access denied: location not assigned to staff"
+            });
+        }
+
+        next();
+
+    } catch (error) {
+        console.error("Location permission error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Location permission check failed"
+        });
+    }
+};
 // Check API status
 app.get("/api/health", (req, res) => {
     res.json({
@@ -24,7 +231,17 @@ app.get("/api/health", (req, res) => {
         message: "Inventory API is running!"
     });
 });
-
+app.get(
+    "/api/auth/test",
+    authenticateToken,
+    (req, res) => {
+        res.json({
+            success: true,
+            message: "Authentication verified",
+            user: req.user
+        });
+    }
+);
 // Test PostgreSQL database connection
 app.get("/api/db-test", async (req, res) => {
     try {
@@ -46,7 +263,11 @@ app.get("/api/db-test", async (req, res) => {
 });
 
 // Get inventory items with search, filters, sorting and pagination
-app.get("/api/items", async (req, res) => {
+app.post(
+    "/api/items",
+    authenticateToken,
+    authorizeRole("manager"),
+    async (req, res) => {
     try {
         const {
             search = "",
@@ -449,7 +670,11 @@ app.post("/api/items/import", upload.single("file"), async (req, res) => {
 // Record stock receipt
 
 // Record stock receipt
-app.post("/api/stock/receipt", async (req, res) => {
+app.post(
+    "/api/stock/receipt",
+    authenticateToken,
+    checkAssignedLocation,
+    async (req, res) => {
     const { item_id, location_id, quantity, reason } = req.body;
 
     if (!item_id || !location_id || quantity === undefined) {
@@ -505,9 +730,9 @@ app.post("/api/stock/receipt", async (req, res) => {
         const result = await client.query(
             `INSERT INTO stock_movements
              (item_id, movement_type, quantity, location_id, reason, recorded_by)
-             VALUES ($1, 'receipt', $2, $3, $4, NULL)
+             VALUES ($1, 'receipt', $2, $3, $4, $5)
              RETURNING *`,
-            [item_id, receivedQuantity, location_id, reason || null]
+            [item_id, receivedQuantity, location_id, reason, req.user.id]
         );
 
         await client.query("COMMIT");
@@ -655,7 +880,11 @@ app.post("/api/stock/receipt/import", upload.single("file"), async (req, res) =>
 
 
  // Record stock issue
-app.post("/api/stock/issue", async (req, res) => {
+app.post(
+    "/api/stock/issue",
+    authenticateToken,
+    checkAssignedLocation,
+    async (req, res) => {
     const { item_id, location_id, quantity, reason } = req.body;
 
     if (!item_id || !location_id || quantity === undefined) {
@@ -738,9 +967,9 @@ app.post("/api/stock/issue", async (req, res) => {
         const result = await client.query(
             `INSERT INTO stock_movements
             (item_id, movement_type, quantity, location_id, reason, recorded_by)
-            VALUES ($1, 'issue', $2, $3, $4, NULL)
+            VALUES ($1, 'issue', $2, $3, $4, $5)
             RETURNING *`,
-            [item_id, issueQuantity, location_id, reason || null]
+            [item_id, issueQuantity, location_id, reason]
         );
 
         await client.query("COMMIT");
@@ -810,7 +1039,11 @@ app.get("/api/items/:id/movements", async (req, res) => {
     }
 });
 // Transfer stock between warehouse locations
-app.post("/api/stock/transfer", async (req, res) => {
+app.post(
+    "/api/stock/transfer",
+    authenticateToken,
+    checkAssignedLocation,
+    async (req, res) => {
     const {
         item_id,
         source_location_id,
@@ -919,14 +1152,15 @@ app.post("/api/stock/transfer", async (req, res) => {
                 reason,
                 recorded_by
             )
-            VALUES ($1, 'transfer', $2, $3, $4, $5, NULL)
+            VALUES ($1, 'transfer', $2, $3, $4, $5, $6)
             RETURNING *`,
             [
                 item_id,
                 transferQuantity,
                 source_location_id,
                 destination_location_id,
-                reason || null
+                reason,
+                req.user.id
             ]
         );
 
@@ -959,7 +1193,11 @@ app.post("/api/stock/transfer", async (req, res) => {
 });
 
 // Adjust stock with mandatory reason
-app.post("/api/stock/adjustment", async (req, res) => {
+app.post(
+    "/api/stock/adjustment",
+    authenticateToken,
+    authorizeRole("manager"),
+    async (req, res) => {
     const {
         item_id,
         location_id,
@@ -1073,14 +1311,15 @@ app.post("/api/stock/adjustment", async (req, res) => {
                 reason,
                 recorded_by
             )
-            VALUES ($1, 'adjustment', $2, $3, $4, $5, NULL)
+            VALUES ($1, 'adjustment', $2, $3, $4, $5, $6)
             RETURNING *`,
             [
                 item_id,
                 adjustmentQuantity,
                 location_id,
                 direction,
-                reason.trim()
+                reason.trim(),
+                req.user.id
             ]
         );
 
@@ -1284,7 +1523,11 @@ app.get("/api/stock/export", async (req, res) => {
 });
 
  // Archive an inventory item
-app.patch("/api/items/:id/archive", async (req, res) => {
+app.patch(
+    "/api/items/:id/archive",
+    authenticateToken,
+    authorizeRole("manager"),
+    async (req, res) => {
     const { id } = req.params;
 
     try {
@@ -1321,7 +1564,11 @@ app.patch("/api/items/:id/archive", async (req, res) => {
 
 
 // Restore an archived inventory item
-app.patch("/api/items/:id/restore", async (req, res) => {
+app.patch(
+    "/api/items/:id/restore",
+    authenticateToken,
+    authorizeRole("manager"),
+    async (req, res) => {
     const { id } = req.params;
 
     try {
@@ -1382,7 +1629,11 @@ app.get("/api/categories", async (req, res) => {
 });
 
 // Create a new category
-app.post("/api/categories", async (req, res) => {
+app.post(
+    "/api/categories",
+    authenticateToken,
+    authorizeRole("manager"),
+    async (req, res) => {
     try {
         const { name } = req.body;
 
@@ -1422,6 +1673,69 @@ app.post("/api/categories", async (req, res) => {
         });
     }
 });
+// Assign location to staff
+app.post(
+    "/api/users/assign-location",
+    authenticateToken,
+    authorizeRole("manager"),
+    async (req, res) => {
+        try {
+            const { user_id, location_id } = req.body;
+
+            if (!user_id || !location_id) {
+                return res.status(400).json({
+                    success: false,
+                    message: "User ID and Location ID are required"
+                });
+            }
+
+            const user = await pool.query(
+                "SELECT id, role FROM app_users WHERE id = $1",
+                [user_id]
+            );
+
+            if (user.rows.length === 0 || user.rows[0].role !== "staff") {
+                return res.status(400).json({
+                    success: false,
+                    message: "Valid staff user not found"
+                });
+            }
+
+            const location = await pool.query(
+                "SELECT id FROM locations WHERE id = $1",
+                [location_id]
+            );
+
+            if (location.rows.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Location not found"
+                });
+            }
+
+            await pool.query(
+                `INSERT INTO user_locations (user_id, location_id)
+                 VALUES ($1, $2)
+                 ON CONFLICT (user_id, location_id) DO NOTHING`,
+                [user_id, location_id]
+            );
+
+            res.status(200).json({
+                success: true,
+                message: "Location assigned successfully"
+            });
+
+        } catch (error) {
+            console.error("Location assignment error:", error.message);
+
+            res.status(500).json({
+                success: false,
+                message: "Location assignment failed"
+            });
+        }
+    }
+);
+// Check whether staff is assigned to the requested locations
 
 const PORT = process.env.PORT || 5000;
 
