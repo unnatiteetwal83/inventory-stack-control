@@ -169,6 +169,113 @@ app.post("/api/items", async (req, res) => {
     }
 });
 
+// Record stock receipt
+app.post("/api/stock/receipt", async (req, res) => {
+    const { item_id, location_id, quantity, reason } = req.body;
+
+    // Validate required fields
+    if (!item_id || !location_id || quantity === undefined) {
+        return res.status(400).json({
+            success: false,
+            message: "Item ID, location ID and quantity are required"
+        });
+    }
+
+    const receivedQuantity = Number(quantity);
+
+    if (!Number.isFinite(receivedQuantity) || receivedQuantity <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: "Quantity must be greater than zero"
+        });
+    }
+
+    let client;
+
+    try {
+        client = await pool.connect();
+
+        await client.query("BEGIN");
+
+        // Verify item exists and is active
+        const itemResult = await client.query(
+            `SELECT id FROM items
+             WHERE id = $1 AND is_archived = FALSE`,
+            [item_id]
+        );
+
+        if (itemResult.rows.length === 0) {
+            await client.query("ROLLBACK");
+
+            return res.status(404).json({
+                success: false,
+                message: "Active inventory item not found"
+            });
+        }
+
+        // Verify warehouse location exists
+        const locationResult = await client.query(
+            `SELECT id FROM locations WHERE id = $1`,
+            [location_id]
+        );
+
+        if (locationResult.rows.length === 0) {
+            await client.query("ROLLBACK");
+
+            return res.status(404).json({
+                success: false,
+                message: "Warehouse location not found"
+            });
+        }
+
+        // Insert immutable stock ledger entry
+        const result = await client.query(
+            `INSERT INTO stock_movements
+             (item_id, movement_type, quantity, location_id, reason, recorded_by)
+             VALUES ($1, 'receipt', $2, $3, $4, NULL)
+             RETURNING *`,
+            [
+                item_id,
+                receivedQuantity,
+                location_id,
+                reason || null
+            ]
+        );
+
+        await client.query("COMMIT");
+
+        res.status(201).json({
+            success: true,
+            message: "Stock received successfully!",
+            movement: result.rows[0]
+        });
+
+    } catch (error) {
+        if (client) {
+            await client.query("ROLLBACK").catch(() => {});
+        }
+
+        console.error("Stock receipt error:", error.message);
+
+        if (error.code === "23503") {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid item or location ID"
+            });
+        }
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to record stock receipt"
+        });
+
+    } finally {
+        if (client) {
+            client.release();
+        }
+    }
+});
+
  // Get all categories
 app.get("/api/categories", async (req, res) => {
     try {
