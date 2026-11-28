@@ -555,7 +555,12 @@ app.post("/api/items", async (req, res) => {
 });
 
 // Bulk import inventory items from CSV
-app.post("/api/items/import", upload.single("file"), async (req, res) => {
+app.post(
+    "/api/items/import",
+    authenticateToken,
+    authorizeRole("manager"),
+    upload.single("file"),
+    async (req, res) => {
     try {
         if (!req.file) {
             return res.status(400).json({
@@ -763,7 +768,11 @@ app.post(
 });
 
 // Bulk stock receipt import from CSV
-app.post("/api/stock/receipt/import", upload.single("file"), async (req, res) => {
+app.post(
+    "/api/stock/receipt/import",
+    authenticateToken,
+    upload.single("file"),
+    async (req, res) => {
     try {
         if (!req.file) {
             return res.status(400).json({
@@ -834,12 +843,25 @@ app.post("/api/stock/receipt/import", upload.single("file"), async (req, res) =>
                 if (locationResult.rows.length === 0) {
                     throw new Error("Location not found");
                 }
+// Staff can import stock only for assigned locations
+if (req.user.role === "staff") {
+    const assignmentResult = await pool.query(
+        `SELECT 1
+         FROM user_locations
+         WHERE user_id = $1
+         AND location_id = $2`,
+        [req.user.id, locationId]
+    );
 
+    if (assignmentResult.rows.length === 0) {
+        throw new Error("You are not assigned to this location");
+    }
+}
                 await pool.query(
                     `INSERT INTO stock_movements
                     (item_id, movement_type, quantity, location_id, reason, recorded_by)
-                    VALUES ($1, 'receipt', $2, $3, $4, NULL)`,
-                    [itemId, quantity, locationId, reason]
+                    VALUES ($1, 'receipt', $2, $3, $4, $5)`,
+                    [itemId, quantity, locationId, reason, req.user.id]
                 );
 
                 importedCount++;
