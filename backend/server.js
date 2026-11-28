@@ -741,6 +741,81 @@ app.post("/api/stock/adjustment", async (req, res) => {
     }
 });
 
+ // Get stock balance by item and warehouse
+app.get("/api/stock/balance/:itemId", async (req, res) => {
+    const { itemId } = req.params;
+
+    try {
+        const result = await pool.query(
+            `SELECT
+                l.id AS location_id,
+                l.name AS location_name,
+                COALESCE(SUM(
+                    CASE
+                        WHEN sm.movement_type = 'receipt'
+                            AND sm.location_id = l.id
+                            THEN sm.quantity
+
+                        WHEN sm.movement_type = 'issue'
+                            AND sm.location_id = l.id
+                            THEN -sm.quantity
+
+                        WHEN sm.movement_type = 'transfer'
+                            AND sm.source_location_id = l.id
+                            THEN -sm.quantity
+
+                        WHEN sm.movement_type = 'transfer'
+                            AND sm.destination_location_id = l.id
+                            THEN sm.quantity
+
+                        WHEN sm.movement_type = 'adjustment'
+                            AND sm.location_id = l.id
+                            AND sm.adjustment_direction = 'increase'
+                            THEN sm.quantity
+
+                        WHEN sm.movement_type = 'adjustment'
+                            AND sm.location_id = l.id
+                            AND sm.adjustment_direction = 'decrease'
+                            THEN -sm.quantity
+
+                        ELSE 0
+                    END
+                ), 0) AS current_stock
+            FROM locations l
+            LEFT JOIN stock_movements sm
+                ON sm.item_id = $1
+                AND (
+                    sm.location_id = l.id
+                    OR sm.source_location_id = l.id
+                    OR sm.destination_location_id = l.id
+                )
+            GROUP BY l.id, l.name
+            ORDER BY l.name`,
+            [itemId]
+        );
+
+        const totalStock = result.rows.reduce(
+            (sum, row) => sum + Number(row.current_stock),
+            0
+        );
+
+        res.json({
+            success: true,
+            item_id: itemId,
+            total_stock: totalStock,
+            locations: result.rows
+        });
+
+    } catch (error) {
+        console.error("Stock balance error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to fetch stock balance"
+        });
+    }
+});
+
  // Get all categories
 app.get("/api/categories", async (req, res) => {
     try {
