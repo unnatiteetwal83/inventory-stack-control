@@ -433,6 +433,154 @@ app.get("/api/items/:id/movements", async (req, res) => {
         });
     }
 });
+// Transfer stock between warehouse locations
+app.post("/api/stock/transfer", async (req, res) => {
+    const {
+        item_id,
+        source_location_id,
+        destination_location_id,
+        quantity,
+        reason
+    } = req.body;
+
+    if (!item_id || !source_location_id ||
+        !destination_location_id || quantity === undefined) {
+        return res.status(400).json({
+            success: false,
+            message: "Item, source, destination and quantity are required"
+        });
+    }
+
+    const transferQuantity = Number(quantity);
+
+    if (!Number.isFinite(transferQuantity) || transferQuantity <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: "Quantity must be greater than zero"
+        });
+    }
+
+    if (source_location_id === destination_location_id) {
+        return res.status(400).json({
+            success: false,
+            message: "Source and destination must be different"
+        });
+    }
+
+    let client;
+
+    try {
+        client = await pool.connect();
+        await client.query("BEGIN");
+
+        // Lock item row to serialize stock movements
+        const itemResult = await client.query(
+            `SELECT id FROM items
+             WHERE id = $1 AND is_archived = FALSE
+             FOR UPDATE`,
+            [item_id]
+        );
+
+        if (itemResult.rows.length === 0) {
+            throw new Error("Active inventory item not found");
+        }
+
+        // Verify both warehouse locations
+        const locationsResult = await client.query(
+            `SELECT id FROM locations
+             WHERE id = ANY($1::uuid[])`,
+            [[source_location_id, destination_location_id]]
+        );
+
+        if (locationsResult.rows.length !== 2) {
+            throw new Error("One or both warehouse locations not found");
+        }
+
+        // Calculate source warehouse stock
+        const stockResult = await client.query(
+            `SELECT COALESCE(SUM(
+                CASE
+                    WHEN movement_type = 'receipt'
+                        AND location_id = $2 THEN quantity
+                    WHEN movement_type = 'issue'
+                        AND location_id = $2 THEN -quantity
+                    WHEN movement_type = 'transfer'
+                        AND source_location_id = $2 THEN -quantity
+                    WHEN movement_type = 'transfer'
+                        AND destination_location_id = $2 THEN quantity
+                    ELSE 0
+                END
+            ), 0) AS available_stock
+            FROM stock_movements
+            WHERE item_id = $1`,
+            [item_id, source_location_id]
+        );
+
+        const availableStock = Number(
+            stockResult.rows[0].available_stock
+        );
+
+        if (transferQuantity > availableStock) {
+            await client.query("ROLLBACK");
+
+            return res.status(400).json({
+                success: false,
+                message: "Insufficient stock for transfer",
+                available_stock: availableStock,
+                requested_quantity: transferQuantity
+            });
+        }
+
+        // Record transfer in stock ledger
+        const transferResult = await client.query(
+            `INSERT INTO stock_movements
+            (
+                item_id,
+                movement_type,
+                quantity,
+                source_location_id,
+                destination_location_id,
+                reason,
+                recorded_by
+            )
+            VALUES ($1, 'transfer', $2, $3, $4, $5, NULL)
+            RETURNING *`,
+            [
+                item_id,
+                transferQuantity,
+                source_location_id,
+                destination_location_id,
+                reason || null
+            ]
+        );
+
+        await client.query("COMMIT");
+
+        res.status(201).json({
+            success: true,
+            message: "Stock transferred successfully!",
+            movement: transferResult.rows[0],
+            source_remaining_stock: availableStock - transferQuantity
+        });
+
+    } catch (error) {
+        if (client) {
+            await client.query("ROLLBACK").catch(() => {});
+        }
+
+        console.error("Stock transfer error:", error.message);
+
+        res.status(400).json({
+            success: false,
+            message: error.message || "Failed to transfer stock"
+        });
+
+    } finally {
+        if (client) {
+            client.release();
+        }
+    }
+});
  // Get all categories
 app.get("/api/categories", async (req, res) => {
     try {
