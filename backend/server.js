@@ -1148,25 +1148,39 @@ app.post(
             throw new Error("One or both warehouse locations not found");
         }
 
-        // Calculate source warehouse stock
-        const stockResult = await client.query(
-            `SELECT COALESCE(SUM(
-                CASE
-                    WHEN movement_type = 'receipt'
-                        AND location_id = $2 THEN quantity
-                    WHEN movement_type = 'issue'
-                        AND location_id = $2 THEN -quantity
-                    WHEN movement_type = 'transfer'
-                        AND source_location_id = $2 THEN -quantity
-                    WHEN movement_type = 'transfer'
-                        AND destination_location_id = $2 THEN quantity
-                    ELSE 0
-                END
-            ), 0) AS available_stock
-            FROM stock_movements
-            WHERE item_id = $1`,
-            [item_id, source_location_id]
-        );
+       // Calculate source warehouse stock including adjustments
+const stockResult = await client.query(
+    `SELECT COALESCE(SUM(
+        CASE
+            WHEN movement_type = 'receipt'
+                AND location_id = $2 THEN quantity
+
+            WHEN movement_type = 'issue'
+                AND location_id = $2 THEN -quantity
+
+            WHEN movement_type = 'transfer'
+                AND source_location_id = $2 THEN -quantity
+
+            WHEN movement_type = 'transfer'
+                AND destination_location_id = $2 THEN quantity
+
+            WHEN movement_type = 'adjustment'
+                AND location_id = $2
+                AND adjustment_direction = 'increase' THEN quantity
+
+            WHEN movement_type = 'adjustment'
+                AND location_id = $2
+                AND adjustment_direction = 'decrease' THEN -quantity
+
+            ELSE 0
+        END
+    ), 0) AS available_stock
+    FROM stock_movements
+    WHERE item_id = $1`,
+    [item_id, source_location_id]
+);
+
+
 
         const availableStock = Number(
             stockResult.rows[0].available_stock
