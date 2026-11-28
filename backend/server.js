@@ -1853,10 +1853,114 @@ app.get(
                      AS items_moved_this_week
             `);
 
-            res.json({
-                success: true,
-                summary: summary.rows[0]
-            });
+const categoryStock = await pool.query(`
+    SELECT
+        COALESCE(c.name, 'Uncategorized') AS category,
+        COALESCE(SUM(
+            CASE
+                WHEN sm.movement_type = 'receipt'
+                    THEN sm.quantity
+                WHEN sm.movement_type = 'issue'
+                    THEN -sm.quantity
+                WHEN sm.movement_type = 'transfer'
+                    THEN CASE
+                        WHEN sm.destination_location_id IS NOT NULL
+                            THEN sm.quantity
+                        ELSE -sm.quantity
+                    END
+                WHEN sm.movement_type = 'adjustment'
+                    THEN CASE
+                        WHEN sm.adjustment_direction = 'increase'
+                            THEN sm.quantity
+                        WHEN sm.adjustment_direction = 'decrease'
+                            THEN -sm.quantity
+                        ELSE 0
+                    END
+                ELSE 0
+            END
+        ), 0) AS total_stock
+    FROM items i
+    LEFT JOIN categories c ON c.id = i.category_id
+    LEFT JOIN stock_movements sm ON sm.item_id = i.id
+    WHERE i.is_archived = FALSE
+    GROUP BY c.name
+    ORDER BY category
+`);
+
+const locationStock = await pool.query(`
+    SELECT
+        l.id AS location_id,
+        l.name AS location,
+        COALESCE(SUM(
+            CASE
+                WHEN sm.movement_type = 'receipt'
+                    AND sm.location_id = l.id
+                    THEN sm.quantity
+                WHEN sm.movement_type = 'issue'
+                    AND sm.location_id = l.id
+                    THEN -sm.quantity
+                WHEN sm.movement_type = 'transfer'
+                    AND sm.destination_location_id = l.id
+                    THEN sm.quantity
+                WHEN sm.movement_type = 'transfer'
+                    AND sm.source_location_id = l.id
+                    THEN -sm.quantity
+                WHEN sm.movement_type = 'adjustment'
+                    AND sm.location_id = l.id
+                    THEN CASE
+                        WHEN sm.adjustment_direction = 'increase'
+                            THEN sm.quantity
+                        WHEN sm.adjustment_direction = 'decrease'
+                            THEN -sm.quantity
+                        ELSE 0
+                    END
+                ELSE 0
+            END
+        ), 0) AS total_stock
+    FROM locations l
+    LEFT JOIN stock_movements sm
+        ON sm.location_id = l.id
+        OR sm.source_location_id = l.id
+        OR sm.destination_location_id = l.id
+    GROUP BY l.id, l.name
+    ORDER BY l.name
+`);
+
+const weeklyMovements = await pool.query(`
+    SELECT
+        TO_CHAR(
+            DATE_TRUNC('week', created_at),
+            'DD Mon'
+        ) AS week,
+        DATE_TRUNC('week', created_at) AS week_start,
+        COALESCE(SUM(
+            CASE
+                WHEN movement_type = 'receipt'
+                THEN quantity
+                ELSE 0
+            END
+        ), 0) AS receipts,
+        COALESCE(SUM(
+            CASE
+                WHEN movement_type = 'issue'
+                THEN quantity
+                ELSE 0
+            END
+        ), 0) AS issues
+    FROM stock_movements
+    WHERE created_at >= DATE_TRUNC('week', CURRENT_DATE) - INTERVAL '7 weeks'
+      AND movement_type IN ('receipt', 'issue')
+    GROUP BY DATE_TRUNC('week', created_at)
+    ORDER BY week_start ASC
+`);
+
+           res.json({
+    success: true,
+    summary: summary.rows[0],
+    stock_by_category: categoryStock.rows,
+    stock_by_location: locationStock.rows,
+    weekly_movements: weeklyMovements.rows
+});
 
         } catch (error) {
             console.error("Dashboard error:", error.message);
