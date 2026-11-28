@@ -959,18 +959,39 @@ app.post(
             });
         }
 
-        const stockResult = await client.query(
-            `SELECT COALESCE(SUM(
-                CASE
-                    WHEN movement_type = 'receipt' THEN quantity
-                    WHEN movement_type = 'issue' THEN -quantity
-                    ELSE 0
-                END
-            ), 0) AS available_stock
-            FROM stock_movements
-            WHERE item_id = $1 AND location_id = $2`,
-            [item_id, location_id]
-        );
+       // Calculate current stock including transfers and adjustments
+const stockResult = await client.query(
+    `SELECT COALESCE(SUM(
+        CASE
+            WHEN movement_type = 'receipt'
+                AND location_id = $2 THEN quantity
+
+            WHEN movement_type = 'issue'
+                AND location_id = $2 THEN -quantity
+
+            WHEN movement_type = 'transfer'
+                AND source_location_id = $2 THEN -quantity
+
+            WHEN movement_type = 'transfer'
+                AND destination_location_id = $2 THEN quantity
+
+            WHEN movement_type = 'adjustment'
+                AND location_id = $2
+                AND adjustment_direction = 'increase' THEN quantity
+
+            WHEN movement_type = 'adjustment'
+                AND location_id = $2
+                AND adjustment_direction = 'decrease' THEN -quantity
+
+            ELSE 0
+        END
+    ), 0) AS available_stock
+    FROM stock_movements
+    WHERE item_id = $1`,
+    [item_id, location_id]
+);
+
+
 
         const availableStock = Number(
             stockResult.rows[0].available_stock
@@ -991,7 +1012,7 @@ app.post(
             (item_id, movement_type, quantity, location_id, reason, recorded_by)
             VALUES ($1, 'issue', $2, $3, $4, $5)
             RETURNING *`,
-            [item_id, issueQuantity, location_id, reason]
+            [item_id, issueQuantity, location_id, reason,req.user.id]
         );
 
         await client.query("COMMIT");
