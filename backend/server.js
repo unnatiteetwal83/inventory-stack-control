@@ -395,7 +395,44 @@ app.post("/api/stock/issue", async (req, res) => {
         }
     }
 });
+// Get stock movement history for an item
+app.get("/api/items/:id/movements", async (req, res) => {
+    const { id } = req.params;
 
+    try {
+        const result = await pool.query(
+            `SELECT
+                id,
+                item_id,
+                movement_type,
+                quantity,
+                location_id,
+                source_location_id,
+                destination_location_id,
+                reason,
+                recorded_by,
+                created_at
+            FROM stock_movements
+            WHERE item_id = $1
+            ORDER BY created_at DESC`,
+            [id]
+        );
+
+        res.status(200).json({
+            success: true,
+            total_movements: result.rows.length,
+            movements: result.rows
+        });
+
+    } catch (error) {
+        console.error("Stock history error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to fetch stock movement history"
+        });
+    }
+});
  // Get all categories
 app.get("/api/categories", async (req, res) => {
     try {
