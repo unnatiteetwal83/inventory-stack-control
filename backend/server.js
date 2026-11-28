@@ -816,6 +816,79 @@ app.get("/api/stock/balance/:itemId", async (req, res) => {
     }
 });
 
+ // Archive an inventory item
+app.patch("/api/items/:id/archive", async (req, res) => {
+    const { id } = req.params;
+
+    try {
+        const result = await pool.query(
+            `UPDATE items
+             SET is_archived = TRUE
+             WHERE id = $1 AND is_archived = FALSE
+             RETURNING *`,
+            [id]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Active item not found"
+            });
+        }
+
+        res.json({
+            success: true,
+            message: "Item archived successfully!",
+            item: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Archive item error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to archive item"
+        });
+    }
+});
+
+
+// Restore an archived inventory item
+app.patch("/api/items/:id/restore", async (req, res) => {
+    const { id } = req.params;
+
+    try {
+        const result = await pool.query(
+            `UPDATE items
+             SET is_archived = FALSE
+             WHERE id = $1 AND is_archived = TRUE
+             RETURNING *`,
+            [id]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Archived item not found"
+            });
+        }
+
+        res.json({
+            success: true,
+            message: "Item restored successfully!",
+            item: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Restore item error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to restore item"
+        });
+    }
+});
+
  // Get all categories
 app.get("/api/categories", async (req, res) => {
     try {
