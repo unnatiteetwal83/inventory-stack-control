@@ -93,6 +93,82 @@ app.get("/api/items", async (req, res) => {
     }
 });
 
+// Add a new inventory item
+app.post("/api/items", async (req, res) => {
+    try {
+        const {
+            sku,
+            name,
+            description,
+            uom,
+            category_id,
+            reorder_level
+        } = req.body;
+
+        // Validate required fields
+        if (!sku || !name || !uom) {
+            return res.status(400).json({
+                success: false,
+                message: "SKU, name and UOM are required"
+            });
+        }
+
+        // Validate reorder level
+        const reorderLevel =
+            reorder_level === undefined ? 0 : Number(reorder_level);
+
+        if (!Number.isFinite(reorderLevel) || reorderLevel < 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Reorder level must be a valid non-negative number"
+            });
+        }
+
+        const result = await pool.query(
+            `INSERT INTO items
+            (sku, name, description, uom, category_id, reorder_level)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING *`,
+            [
+                sku.trim(),
+                name.trim(),
+                description || null,
+                uom.trim(),
+                category_id || null,
+                reorderLevel
+            ]
+        );
+
+        res.status(201).json({
+            success: true,
+            message: "Inventory item added successfully!",
+            item: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Add item error:", error.message);
+
+        if (error.code === "23505") {
+            return res.status(409).json({
+                success: false,
+                message: "SKU already exists"
+            });
+        }
+
+        if (error.code === "23503") {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid category ID"
+            });
+        }
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to add inventory item"
+        });
+    }
+});
+
 const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
