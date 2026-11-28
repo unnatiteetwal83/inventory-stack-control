@@ -537,6 +537,122 @@ app.post("/api/stock/receipt", async (req, res) => {
     }
 });
 
+// Bulk stock receipt import from CSV
+app.post("/api/stock/receipt/import", upload.single("file"), async (req, res) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({
+                success: false,
+                message: "Please upload a CSV file"
+            });
+        }
+
+        if (!req.file.originalname.toLowerCase().endsWith(".csv")) {
+            return res.status(400).json({
+                success: false,
+                message: "Only CSV files are allowed"
+            });
+        }
+
+        const rows = [];
+        const parser = Readable
+            .from(req.file.buffer)
+            .pipe(csv());
+
+        for await (const row of parser) {
+            rows.push(row);
+        }
+
+        if (rows.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "CSV file is empty"
+            });
+        }
+
+        let importedCount = 0;
+        const failedRows = [];
+
+        for (let i = 0; i < rows.length; i++) {
+            const row = rows[i];
+            const rowNumber = i + 2;
+
+            try {
+                const itemId = row.item_id?.trim();
+                const locationId = row.location_id?.trim();
+                const quantity = Number(row.quantity);
+                const reason = row.reason?.trim() || null;
+
+                if (!itemId || !locationId || !row.quantity?.trim()) {
+                    throw new Error("Item ID, location ID and quantity are required");
+                }
+
+                if (!Number.isFinite(quantity) || quantity <= 0) {
+                    throw new Error("Quantity must be greater than zero");
+                }
+
+                const itemResult = await pool.query(
+                    `SELECT id FROM items
+                     WHERE id = $1 AND is_archived = FALSE`,
+                    [itemId]
+                );
+
+                if (itemResult.rows.length === 0) {
+                    throw new Error("Active item not found");
+                }
+
+                const locationResult = await pool.query(
+                    `SELECT id FROM locations WHERE id = $1`,
+                    [locationId]
+                );
+
+                if (locationResult.rows.length === 0) {
+                    throw new Error("Location not found");
+                }
+
+                await pool.query(
+                    `INSERT INTO stock_movements
+                    (item_id, movement_type, quantity, location_id, reason, recorded_by)
+                    VALUES ($1, 'receipt', $2, $3, $4, NULL)`,
+                    [itemId, quantity, locationId, reason]
+                );
+
+                importedCount++;
+
+            } catch (error) {
+                let reason = error.message;
+
+                if (error.code === "22P02") {
+                    reason = "Invalid item ID or location ID";
+                }
+
+                failedRows.push({
+                    row: rowNumber,
+                    item_id: row.item_id || null,
+                    reason
+                });
+            }
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Bulk stock receipt import completed",
+            total_rows: rows.length,
+            imported: importedCount,
+            failed: failedRows.length,
+            failed_rows: failedRows
+        });
+
+    } catch (error) {
+        console.error("Bulk receipt import error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to process stock receipt CSV"
+        });
+    }
+});
+
 
  // Record stock issue
 app.post("/api/stock/issue", async (req, res) => {
@@ -1072,6 +1188,97 @@ app.get("/api/stock/balance/:itemId", async (req, res) => {
         res.status(500).json({
             success: false,
             message: "Failed to fetch stock balance"
+        });
+    }
+});
+
+ // Export current stock by item and warehouse as CSV
+app.get("/api/stock/export", async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT
+                i.sku,
+                i.name AS item_name,
+                l.name AS location_name,
+                COALESCE(SUM(
+                    CASE
+                        WHEN sm.movement_type = 'receipt'
+                            AND sm.location_id = l.id
+                            THEN sm.quantity
+
+                        WHEN sm.movement_type = 'issue'
+                            AND sm.location_id = l.id
+                            THEN -sm.quantity
+
+                        WHEN sm.movement_type = 'transfer'
+                            AND sm.source_location_id = l.id
+                            THEN -sm.quantity
+
+                        WHEN sm.movement_type = 'transfer'
+                            AND sm.destination_location_id = l.id
+                            THEN sm.quantity
+
+                        WHEN sm.movement_type = 'adjustment'
+                            AND sm.location_id = l.id
+                            AND sm.adjustment_direction = 'increase'
+                            THEN sm.quantity
+
+                        WHEN sm.movement_type = 'adjustment'
+                            AND sm.location_id = l.id
+                            AND sm.adjustment_direction = 'decrease'
+                            THEN -sm.quantity
+
+                        ELSE 0
+                    END
+                ), 0) AS current_stock
+            FROM items i
+            CROSS JOIN locations l
+            LEFT JOIN stock_movements sm
+                ON sm.item_id = i.id
+                AND (
+                    sm.location_id = l.id
+                    OR sm.source_location_id = l.id
+                    OR sm.destination_location_id = l.id
+                )
+            WHERE i.is_archived = FALSE
+            GROUP BY i.id, i.sku, i.name, l.id, l.name
+            ORDER BY i.name, l.name`
+        );
+
+        const escapeCSV = (value) =>
+            `"${String(value ?? "").replace(/"/g, '""')}"`;
+
+        const csvRows = [
+            ["SKU", "Item Name", "Location", "Current Stock"]
+                .map(escapeCSV)
+                .join(",")
+        ];
+
+        for (const row of result.rows) {
+            csvRows.push([
+                row.sku,
+                row.item_name,
+                row.location_name,
+                row.current_stock
+            ].map(escapeCSV).join(","));
+        }
+
+        const csvContent = csvRows.join("\n");
+
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader(
+            "Content-Disposition",
+            'attachment; filename="current_stock.csv"'
+        );
+
+        res.status(200).send(csvContent);
+
+    } catch (error) {
+        console.error("Stock export error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to export current stock"
         });
     }
 });
