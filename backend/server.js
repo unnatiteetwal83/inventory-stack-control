@@ -1080,7 +1080,7 @@ const stockResult = await client.query(
 });
 
 // Get stock movement history for an item
-app.get("/api/items/:id/movements", async (req, res) => {
+app.get("/api/items/:id/movements", authenticateToken, async (req, res) => {
     const { id } = req.params;
 
     try {
