@@ -1,4 +1,4 @@
-
+const path = require("path");
 const express = require("express");
 const cors = require("cors");
 const pool = require("./db");
@@ -17,6 +17,15 @@ const upload = multer({
     storage: multer.memoryStorage(),
     limits: {
         fileSize: 5 * 1024 * 1024
+    },
+    fileFilter: (req, file, cb) => {
+        const ext = path.extname(file.originalname).toLowerCase();
+
+        if (ext !== ".csv") {
+            return cb(null, false);
+        }
+
+        cb(null, true);
     }
 });
 // Register new staff user
