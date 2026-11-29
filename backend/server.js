@@ -599,6 +599,207 @@ app.post(
 );
 
 
+// Update inventory item and record field changes
+app.put(
+    "/api/items/:id",
+    authenticateToken,
+    authorizeRole("manager"),
+    async (req, res) => {
+        const { id } = req.params;
+        const allowedFields = [
+            "sku",
+            "name",
+            "description",
+            "uom",
+            "category_id",
+            "reorder_level"
+        ];
+
+        const updates = {};
+        const client = await pool.connect();
+        let transactionStarted = false;
+
+        try {
+            const inputFields = Object.keys(req.body);
+
+            if (inputFields.length === 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Please provide fields to update"
+                });
+            }
+
+            const invalidFields = inputFields.filter(
+                field => !allowedFields.includes(field)
+            );
+
+            if (invalidFields.length > 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid fields provided",
+                    invalid_fields: invalidFields
+                });
+            }
+
+            for (const field of inputFields) {
+                let value = req.body[field];
+
+                if (["sku", "name", "uom"].includes(field)) {
+                    if (typeof value !== "string" || !value.trim()) {
+                        return res.status(400).json({
+                            success: false,
+                            message: `${field} cannot be empty`
+                        });
+                    }
+                    value = value.trim();
+                }
+
+                if (field === "description" && value === "") {
+                    value = null;
+                }
+
+                if (field === "reorder_level") {
+                    value = Number(value);
+
+                    if (!Number.isFinite(value) || value < 0) {
+                        return res.status(400).json({
+                            success: false,
+                            message: "Reorder level must be non-negative"
+                        });
+                    }
+                }
+
+                updates[field] = value;
+            }
+
+            await client.query("BEGIN");
+            transactionStarted = true;
+
+            const existingResult = await client.query(
+                `SELECT * FROM items
+                 WHERE id = $1 AND is_archived = FALSE
+                 FOR UPDATE`,
+                [id]
+            );
+
+            if (existingResult.rows.length === 0) {
+                await client.query("ROLLBACK");
+                transactionStarted = false;
+
+                return res.status(404).json({
+                    success: false,
+                    message: "Active inventory item not found"
+                });
+            }
+
+            const existingItem = existingResult.rows[0];
+            const changedFields = [];
+
+            for (const field of Object.keys(updates)) {
+                const oldValue = existingItem[field];
+                const newValue = updates[field];
+
+                if (String(oldValue ?? "") !== String(newValue ?? "")) {
+                    changedFields.push({
+                        field,
+                        oldValue: oldValue == null ? null : String(oldValue),
+                        newValue: newValue == null ? null : String(newValue)
+                    });
+                }
+            }
+
+            if (changedFields.length === 0) {
+                await client.query("COMMIT");
+                transactionStarted = false;
+
+                return res.json({
+                    success: true,
+                    message: "No changes detected",
+                    item: existingItem
+                });
+            }
+
+            const values = [];
+            const setClauses = [];
+
+            for (const change of changedFields) {
+                values.push(updates[change.field]);
+                setClauses.push(
+                    `${change.field} = $${values.length}`
+                );
+            }
+
+            values.push(id);
+
+            const updateResult = await client.query(
+                `UPDATE items
+                 SET ${setClauses.join(", ")},
+                     updated_at = NOW()
+                 WHERE id = $${values.length}
+                 RETURNING *`,
+                values
+            );
+
+            for (const change of changedFields) {
+                await client.query(
+                    `INSERT INTO item_events
+                     (item_id, event_type, field_name,
+                      old_value, new_value, note, actor_id)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+                    [
+                        id,
+                        "updated",
+                        change.field,
+                        change.oldValue,
+                        change.newValue,
+                        `Inventory item ${change.field} updated`,
+                        req.user.id
+                    ]
+                );
+            }
+
+            await client.query("COMMIT");
+            transactionStarted = false;
+
+            return res.json({
+                success: true,
+                message: "Inventory item updated successfully!",
+                updated_fields: changedFields.map(change => change.field),
+                item: updateResult.rows[0]
+            });
+
+        } catch (error) {
+            if (transactionStarted) {
+                await client.query("ROLLBACK");
+            }
+
+            console.error("Update item error:", error.message);
+
+            if (error.code === "23505") {
+                return res.status(409).json({
+                    success: false,
+                    message: "SKU already exists"
+                });
+            }
+
+            if (error.code === "23503") {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid category ID"
+                });
+            }
+
+            return res.status(500).json({
+                success: false,
+                message: "Failed to update inventory item"
+            });
+
+        } finally {
+            client.release();
+        }
+    }
+);
+
 // Bulk import inventory items from CSV
 app.post(
     "/api/items/import",
