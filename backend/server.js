@@ -1326,9 +1326,31 @@ app.get("/api/items/:id/movements", authenticateToken, async (req, res) => {
                 recorded_by,
                 created_at
             FROM stock_movements
-            WHERE item_id = $1
-            ORDER BY created_at DESC`,
-            [id]
+WHERE item_id = $1
+AND (
+    $2 = 'manager'
+    OR (
+        location_id IN (
+            SELECT location_id
+            FROM user_locations
+            WHERE user_id = $3
+        )
+        OR (
+            source_location_id IN (
+                SELECT location_id
+                FROM user_locations
+                WHERE user_id = $3
+            )
+            AND destination_location_id IN (
+                SELECT location_id
+                FROM user_locations
+                WHERE user_id = $3
+            )
+        )
+    )
+)
+ORDER BY created_at DESC`,
+[id, req.user.role, req.user.id]
         );
 
         res.status(200).json({
