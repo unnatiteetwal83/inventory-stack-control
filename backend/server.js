@@ -294,10 +294,9 @@ app.get(
         const sortColumn = allowedSortFields[sort_by] || "name";
         const sortDirection =
             sort_order.toLowerCase() === "desc" ? "DESC" : "ASC";
-
-        const values = [];
-        const conditions = [];
-
+const values = [];
+const conditions = [];
+let locationParam = null;
         const addCondition = (condition, value) => {
             values.push(value);
             conditions.push(condition.replace("?", `$${values.length}`));
@@ -339,7 +338,7 @@ app.get(
                 location_id
             );
 
-            const locationParam = values.length;
+            locationParam = values.length;
             conditions[conditions.length - 1] =
                 `EXISTS (
                     SELECT 1 FROM stock_movements lm
@@ -417,7 +416,17 @@ app.get(
                     i.reorder_level,
                     i.category_id,
                     c.name AS category_name,
-                    COALESCE(s.total_stock, 0) AS on_hand,
+                    COALESCE(
+    ${
+        locationParam
+            ? `(SELECT current_stock
+                FROM stock_by_location
+                WHERE item_id = i.id
+                AND location_id = $${locationParam})`
+            : "s.total_stock"
+    },
+    0
+) AS on_hand,
                     i.is_archived,
                     i.created_at,
                     i.updated_at
