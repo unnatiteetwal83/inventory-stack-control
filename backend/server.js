@@ -857,21 +857,54 @@ app.post(
                     throw new Error("Invalid reorder level");
                 }
 
-                await pool.query(
-                    `INSERT INTO items
-                    (sku, name, description, uom, category_id, reorder_level)
-                    VALUES ($1, $2, $3, $4, $5, $6)`,
-                    [
-                        sku,
-                        name,
-                        description,
-                        uom,
-                        categoryId,
-                        reorderLevel
-                    ]
-                );
 
-                importedCount++;
+const client = await pool.connect();
+
+try {
+    await client.query("BEGIN");
+
+    const result = await client.query(
+        `INSERT INTO items
+        (sku, name, description, uom, category_id, reorder_level)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        RETURNING *`,
+        [
+            sku,
+            name,
+            description,
+            uom,
+            categoryId,
+            reorderLevel
+        ]
+    );
+
+    const item = result.rows[0];
+
+    await client.query(
+        `INSERT INTO item_events
+        (item_id, event_type, field_name, old_value, new_value, note, actor_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+            item.id,
+            "created",
+            "item",
+            null,
+            `${item.sku} - ${item.name}`,
+            "Inventory item created via CSV import",
+            req.user.id
+        ]
+    );
+
+    await client.query("COMMIT");
+    importedCount++;
+
+} catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+
+} finally {
+    client.release();
+}
 
             } catch (error) {
                 let reason = error.message;
