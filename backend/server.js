@@ -2097,7 +2097,7 @@ app.patch(
 );
 
  // Get all categories
-app.get("/api/categories", async (req, res) => {
+app.get("/api/categories", authenticateToken, async (req, res) => {
     try {
         const result = await pool.query(`
             SELECT id, name, created_at
