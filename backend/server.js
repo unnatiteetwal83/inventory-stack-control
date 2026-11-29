@@ -242,25 +242,7 @@ app.get(
         });
     }
 );
-// Test PostgreSQL database connection
-app.get("/api/db-test", async (req, res) => {
-    try {
-        const result = await pool.query("SELECT NOW()");
 
-        res.json({
-            success: true,
-            message: "PostgreSQL connected successfully!",
-            databaseTime: result.rows[0].now
-        });
-    } catch (error) {
-        console.error("Database connection error:", error.message);
-
-        res.status(500).json({
-            success: false,
-            message: "Database connection failed"
-        });
-    }
-});
 
 // Get inventory items with search, filters, sorting and pagination
 app.get(
