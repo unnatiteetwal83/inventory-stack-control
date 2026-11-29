@@ -1790,7 +1790,10 @@ if (
 });
 
  // Get stock balance by item and warehouse
-app.get("/api/stock/balance/:itemId", async (req, res) => {
+app.get(
+    "/api/stock/balance/:itemId",
+    authenticateToken,
+    async (req, res) => {
     const { itemId } = req.params;
 
     try {
