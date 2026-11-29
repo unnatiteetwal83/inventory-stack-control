@@ -2707,85 +2707,104 @@ app.get(
             `);
 
             // Location-wise stock
-            const locationStock = await pool.query(`
-                SELECT
-                    l.id AS location_id,
-                    l.name AS location,
-                    COALESCE(SUM(
-                        CASE
-                            WHEN sm.movement_type = 'receipt'
-                                AND sm.location_id = l.id
-                                THEN sm.quantity
+           
+// Location-wise stock
+const locationStock = await pool.query(`
+    SELECT
+        l.id AS location_id,
+        l.name AS location,
+        COALESCE(SUM(
+            CASE
+                WHEN sm.movement_type = 'receipt'
+                    AND sm.location_id = l.id
+                    THEN sm.quantity
 
-                            WHEN sm.movement_type = 'issue'
-                                AND sm.location_id = l.id
-                                THEN -sm.quantity
+                WHEN sm.movement_type = 'issue'
+                    AND sm.location_id = l.id
+                    THEN -sm.quantity
 
-                            WHEN sm.movement_type = 'transfer'
-                                AND sm.destination_location_id = l.id
-                                THEN sm.quantity
+                WHEN sm.movement_type = 'transfer'
+                    AND sm.destination_location_id = l.id
+                    THEN sm.quantity
 
-                            WHEN sm.movement_type = 'transfer'
-                                AND sm.source_location_id = l.id
-                                THEN -sm.quantity
+                WHEN sm.movement_type = 'transfer'
+                    AND sm.source_location_id = l.id
+                    THEN -sm.quantity
 
-                            WHEN sm.movement_type = 'adjustment'
-                                AND sm.location_id = l.id
-                                AND sm.adjustment_direction = 'increase'
-                                THEN sm.quantity
+                WHEN sm.movement_type = 'adjustment'
+                    AND sm.location_id = l.id
+                    AND sm.adjustment_direction = 'increase'
+                    THEN sm.quantity
 
-                            WHEN sm.movement_type = 'adjustment'
-                                AND sm.location_id = l.id
-                                AND sm.adjustment_direction = 'decrease'
-                                THEN -sm.quantity
+                WHEN sm.movement_type = 'adjustment'
+                    AND sm.location_id = l.id
+                    AND sm.adjustment_direction = 'decrease'
+                    THEN -sm.quantity
 
-                            ELSE 0
-                        END
-FROM locations l
-LEFT JOIN stock_movements sm
-    ON (
-        sm.location_id = l.id
-        OR sm.source_location_id = l.id
-        OR sm.destination_location_id = l.id
-    )
-    AND EXISTS (
-        SELECT 1
-        FROM items i
-        WHERE i.id = sm.item_id
-        AND i.is_archived = FALSE
-    )
-                ORDER BY l.name
-            `);
-
+                ELSE 0
+            END
+        ), 0) AS total_stock
+    FROM locations l
+    LEFT JOIN stock_movements sm
+        ON (
+            sm.location_id = l.id
+            OR sm.source_location_id = l.id
+            OR sm.destination_location_id = l.id
+        )
+        AND EXISTS (
+            SELECT 1
+            FROM items i
+            WHERE i.id = sm.item_id
+            AND i.is_archived = FALSE
+        )
+    GROUP BY l.id, l.name
+    ORDER BY l.name
+`);
             // Last 8 weeks receipt and issue trends
-            const weeklyMovements = await pool.query(`
-                SELECT
-                    TO_CHAR(
-                        DATE_TRUNC('week', created_at),
-                        'DD Mon'
-                    ) AS week,
-                    DATE_TRUNC('week', created_at) AS week_start,
-                    COALESCE(SUM(
-                        CASE
-                            WHEN movement_type = 'receipt'
-                                THEN quantity
-                            ELSE 0
-                        END
-                    ), 0) AS receipts,
-                    COALESCE(SUM(
-                        CASE
-                            WHEN movement_type = 'issue'
-                                THEN quantity
-                            ELSE 0
-                        END
-                    ), 0) AS issues
-                FROM stock_movements
-                WHERE created_at >=
-                    DATE_TRUNC('week', CURRENT_DATE) - INTERVAL '7 weeks'
-                    AND movement_type IN ('receipt', 'issue')
-                GROUP BY DATE_TRUNC('week', created_at)
-                ORDER BY week_start ASC
-            `);
+            // Last 8 weeks receipt and issue trends
+const weeklyMovements = await pool.query(`
+    WITH weeks AS (
+        SELECT generate_series(
+            DATE_TRUNC('week', CURRENT_DATE) - INTERVAL '7 weeks',
+            DATE_TRUNC('week', CURRENT_DATE),
+            INTERVAL '1 week'
+        ) AS week_start
+    ),
+    movement_totals AS (
+        SELECT
+            DATE_TRUNC('week', created_at) AS week_start,
+            SUM(
+                CASE
+                    WHEN movement_type = 'receipt'
+                    THEN quantity
+                    ELSE 0
+                END
+            ) AS receipts,
+            SUM(
+                CASE
+                    WHEN movement_type = 'issue'
+                    THEN quantity
+                    ELSE 0
+                END
+            ) AS issues
+        FROM stock_movements
+        WHERE created_at >=
+            DATE_TRUNC('week', CURRENT_DATE) - INTERVAL '7 weeks'
+            AND created_at <
+            DATE_TRUNC('week', CURRENT_DATE) + INTERVAL '1 week'
+            AND movement_type IN ('receipt', 'issue')
+        GROUP BY DATE_TRUNC('week', created_at)
+    )
+    SELECT
+        TO_CHAR(weeks.week_start, 'DD Mon') AS week,
+        weeks.week_start,
+        COALESCE(movement_totals.receipts, 0) AS receipts,
+        COALESCE(movement_totals.issues, 0) AS issues
+    FROM weeks
+    LEFT JOIN movement_totals
+        ON weeks.week_start = movement_totals.week_start
+    ORDER BY weeks.week_start ASC
+`);
 
             res.json({
                 success: true,
@@ -2796,7 +2815,7 @@ LEFT JOIN stock_movements sm
             });
 
         } catch (error) {
-            console.error("Dashboard error:", error.message);
+            console.error("Dashboard error details:", error);
 
             res.status(500).json({
                 success: false,
