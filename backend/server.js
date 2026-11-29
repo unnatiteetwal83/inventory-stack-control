@@ -1401,7 +1401,62 @@ app.get("/api/items/:id/history", authenticateToken, async (req, res) => {
         });
     }
 });
+// Add a note to an inventory item's audit timeline
+app.post("/api/items/:id/notes", authenticateToken, async (req, res) => {
+    const { id } = req.params;
+    const { note } = req.body;
 
+    if (typeof note !== "string" || !note.trim()) {
+        return res.status(400).json({
+            success: false,
+            message: "Note is required"
+        });
+    }
+
+    if (note.trim().length > 2000) {
+        return res.status(400).json({
+            success: false,
+            message: "Note cannot exceed 2000 characters"
+        });
+    }
+
+    try {
+        const itemResult = await pool.query(
+            "SELECT id FROM items WHERE id = $1",
+            [id]
+        );
+
+        if (itemResult.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Inventory item not found"
+            });
+        }
+
+        const result = await pool.query(
+            `INSERT INTO item_events
+             (item_id, event_type, field_name, old_value,
+              new_value, note, actor_id)
+             VALUES ($1, 'note', NULL, NULL, NULL, $2, $3)
+             RETURNING *`,
+            [id, note.trim(), req.user.id]
+        );
+
+        return res.status(201).json({
+            success: true,
+            message: "Note added successfully",
+            event: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Add item note error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to add note"
+        });
+    }
+});
 // Transfer stock between warehouse locations
 app.post(
     "/api/stock/transfer",
