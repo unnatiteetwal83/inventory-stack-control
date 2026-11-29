@@ -1877,9 +1877,17 @@ app.get(
                     OR sm.source_location_id = l.id
                     OR sm.destination_location_id = l.id
                 )
+                        WHERE (
+                $2 = 'manager'
+                OR l.id IN (
+                    SELECT location_id
+                    FROM user_locations
+                    WHERE user_id = $3
+                )
+            )
             GROUP BY l.id, l.name
             ORDER BY l.name`,
-            [itemId]
+            [itemId, req.user.role, req.user.id]
         );
 
         const totalStock = result.rows.reduce(
