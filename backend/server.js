@@ -2092,6 +2092,65 @@ app.post(
         });
     }
 });
+
+ // Get all warehouse locations
+app.get("/api/locations", authenticateToken, async (req, res) => {
+    try {
+        const result = await pool.query(`
+            SELECT id, name, address, created_at
+            FROM locations
+            ORDER BY name ASC
+        `);
+
+        return res.status(200).json({
+            success: true,
+            count: result.rows.length,
+            locations: result.rows
+        });
+
+    } catch (error) {
+        console.error("Get locations error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to fetch locations"
+        });
+    }
+});
+// Create new warehouse location
+app.post("/api/locations", authenticateToken, authorizeRole("manager"), async (req, res) => {
+    try {
+        const { name, address } = req.body;
+
+        if (!name || !name.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Location name is required"
+            });
+        }
+
+        const result = await pool.query(
+            `INSERT INTO locations (name, address)
+             VALUES ($1, $2)
+             RETURNING id, name, address, created_at`,
+            [name.trim(), address || null]
+        );
+
+        return res.status(201).json({
+            success: true,
+            message: "Location created successfully",
+            location: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Create location error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to create location"
+        });
+    }
+});
 // Assign location to staff
 app.post(
     "/api/users/assign-location",
