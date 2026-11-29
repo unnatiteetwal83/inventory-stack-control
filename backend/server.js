@@ -1327,6 +1327,62 @@ app.get("/api/items/:id/movements", authenticateToken, async (req, res) => {
         });
     }
 });
+
+// Get complete audit history for an inventory item
+app.get("/api/items/:id/history", authenticateToken, async (req, res) => {
+    const { id } = req.params;
+
+    try {
+        // Check whether the inventory item exists
+        const itemResult = await pool.query(
+            `SELECT id, sku, name
+             FROM items
+             WHERE id = $1`,
+            [id]
+        );
+
+        if (itemResult.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Inventory item not found"
+            });
+        }
+
+        // Fetch all recorded events for this item
+        const historyResult = await pool.query(
+            `SELECT
+                id,
+                item_id,
+                event_type,
+                field_name,
+                old_value,
+                new_value,
+                note,
+                actor_id,
+                created_at
+             FROM item_events
+             WHERE item_id = $1
+             ORDER BY created_at DESC`,
+            [id]
+        );
+
+        return res.status(200).json({
+            success: true,
+            item: itemResult.rows[0],
+            total_events: historyResult.rows.length,
+            history: historyResult.rows
+        });
+
+    } catch (error) {
+        console.error("Item history error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to fetch item history"
+        });
+    }
+});
+
 // Transfer stock between warehouse locations
 app.post(
     "/api/stock/transfer",
