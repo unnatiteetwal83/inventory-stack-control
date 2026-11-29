@@ -2656,13 +2656,19 @@ app.get(
 
                             ELSE 0
                         END
-                    ), 0) AS total_stock
-                FROM locations l
-                LEFT JOIN stock_movements sm
-                    ON sm.location_id = l.id
-                    OR sm.source_location_id = l.id
-                    OR sm.destination_location_id = l.id
-                GROUP BY l.id, l.name
+FROM locations l
+LEFT JOIN stock_movements sm
+    ON (
+        sm.location_id = l.id
+        OR sm.source_location_id = l.id
+        OR sm.destination_location_id = l.id
+    )
+    AND EXISTS (
+        SELECT 1
+        FROM items i
+        WHERE i.id = sm.item_id
+        AND i.is_archived = FALSE
+    )
                 ORDER BY l.name
             `);
 
