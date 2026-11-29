@@ -1137,7 +1137,44 @@ if (req.user.role === "staff") {
                     VALUES ($1, 'receipt', $2, $3, $4, $5)`,
                     [itemId, quantity, locationId, reason, req.user.id]
                 );
+// Check total stock across all locations
+const stockAfterReceipt = await pool.query(
+    `SELECT
+        COALESCE(SUM(
+            CASE
+                WHEN movement_type = 'receipt' THEN quantity
+                WHEN movement_type = 'issue' THEN -quantity
+                WHEN movement_type = 'adjustment'
+                    AND adjustment_direction = 'increase'
+                    THEN quantity
+                WHEN movement_type = 'adjustment'
+                    AND adjustment_direction = 'decrease'
+                    THEN -quantity
+                ELSE 0
+            END
+        ), 0) AS total_stock
+     FROM stock_movements
+     WHERE item_id = $1`,
+    [itemId]
+);
 
+const reorderResult = await pool.query(
+    `SELECT reorder_level
+     FROM items
+     WHERE id = $1`,
+    [itemId]
+);
+
+if (
+    Number(stockAfterReceipt.rows[0].total_stock) >
+    Number(reorderResult.rows[0].reorder_level)
+) {
+    await pool.query(
+        `DELETE FROM alert_dismissals
+         WHERE item_id = $1`,
+        [itemId]
+    );
+}
                 importedCount++;
 
             } catch (error) {
