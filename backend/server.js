@@ -2498,19 +2498,50 @@ app.post(
 
         try {
             // Check whether item exists and is active
-            const item = await pool.query(
-                `SELECT id
-                 FROM items
-                 WHERE id = $1 AND is_archived = FALSE`,
-                [itemId]
-            );
+            // Check whether item exists, is active, and has low stock
+const item = await pool.query(
+    `SELECT
+        i.id,
+        i.reorder_level,
+        COALESCE(SUM(
+            CASE
+                WHEN sm.movement_type = 'receipt'
+                    THEN sm.quantity
+                WHEN sm.movement_type = 'issue'
+                    THEN -sm.quantity
+                WHEN sm.movement_type = 'adjustment'
+                    AND sm.adjustment_direction = 'increase'
+                    THEN sm.quantity
+                WHEN sm.movement_type = 'adjustment'
+                    AND sm.adjustment_direction = 'decrease'
+                    THEN -sm.quantity
+                ELSE 0
+            END
+        ), 0) AS total_stock
+     FROM items i
+     LEFT JOIN stock_movements sm ON sm.item_id = i.id
+     WHERE i.id = $1 AND i.is_archived = FALSE
+     GROUP BY i.id, i.reorder_level`,
+    [itemId]
+);
 
-            if (item.rows.length === 0) {
-                return res.status(404).json({
-                    success: false,
-                    message: "Active item not found"
-                });
-            }
+if (item.rows.length === 0) {
+    return res.status(404).json({
+        success: false,
+        message: "Active item not found"
+    });
+}
+
+if (
+    Number(item.rows[0].total_stock) >
+    Number(item.rows[0].reorder_level)
+) {
+    return res.status(400).json({
+        success: false,
+        message: "Cannot dismiss alert: item is not low on stock"
+    });
+}
+            
 
             // Record alert dismissal
           
