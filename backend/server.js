@@ -206,7 +206,15 @@ const checkAssignedLocation = async (req, res, next) => {
         if (locationIds.length === 0) {
             return next();
         }
+const uuidRegex =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+if (locationIds.some(id => !uuidRegex.test(id))) {
+    return res.status(400).json({
+        success: false,
+        message: "Invalid location ID"
+    });
+}
         const result = await pool.query(
             `SELECT location_id
              FROM user_locations
@@ -1259,7 +1267,20 @@ app.post(
             message: "Item ID, location ID and quantity are required"
         });
     }
-
+const uuidRegex =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+console.log("ISSUE UUID DEBUG:", {
+    item_id,
+    item_id_valid: uuidRegex.test(item_id),
+    location_id,
+    location_id_valid: uuidRegex.test(location_id)
+});
+if (!uuidRegex.test(item_id) || !uuidRegex.test(location_id)) {
+    return res.status(400).json({
+        success: false,
+        message: "Invalid item ID or location ID"
+    });
+}
     const issueQuantity = Number(quantity);
 
     if (!Number.isFinite(issueQuantity) || issueQuantity <= 0) {
