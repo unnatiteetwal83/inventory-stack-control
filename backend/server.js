@@ -2170,14 +2170,24 @@ app.post(
     }
 });
 
- // Get all warehouse locations
+ 
+// Get warehouse locations based on user role
 app.get("/api/locations", authenticateToken, async (req, res) => {
     try {
-        const result = await pool.query(`
-            SELECT id, name, address, created_at
-            FROM locations
-            ORDER BY name ASC
-        `);
+        const result = await pool.query(
+            `SELECT l.id, l.name, l.address, l.created_at
+             FROM locations l
+             WHERE
+                $1 = 'manager'
+                OR EXISTS (
+                    SELECT 1
+                    FROM user_locations ul
+                    WHERE ul.location_id = l.id
+                    AND ul.user_id = $2
+                )
+             ORDER BY l.name ASC`,
+            [req.user.role, req.user.id]
+        );
 
         return res.status(200).json({
             success: true,
@@ -2194,6 +2204,7 @@ app.get("/api/locations", authenticateToken, async (req, res) => {
         });
     }
 });
+
 // Create new warehouse location
 app.post("/api/locations", authenticateToken, authorizeRole("manager"), async (req, res) => {
     try {
