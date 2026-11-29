@@ -1534,7 +1534,11 @@ app.get("/api/stock/balance/:itemId", async (req, res) => {
 });
 
  // Export current stock by item and warehouse as CSV
-app.get("/api/stock/export", async (req, res) => {
+app.get(
+    "/api/stock/export",
+    authenticateToken,
+    authorizeRole("manager"),
+    async (req, res) => {
     try {
         const result = await pool.query(
             `SELECT
@@ -1623,46 +1627,75 @@ app.get("/api/stock/export", async (req, res) => {
         });
     }
 });
+// Archive an inventory item
+ 
 
- // Archive an inventory item
+// Archive an inventory item
 app.patch(
     "/api/items/:id/archive",
     authenticateToken,
     authorizeRole("manager"),
     async (req, res) => {
-    const { id } = req.params;
+        const { id } = req.params;
+        const client = await pool.connect();
 
-    try {
-        const result = await pool.query(
-            `UPDATE items
-             SET is_archived = TRUE
-             WHERE id = $1 AND is_archived = FALSE
-             RETURNING *`,
-            [id]
-        );
+        try {
+            await client.query("BEGIN");
 
-        if (result.rows.length === 0) {
-            return res.status(404).json({
-                success: false,
-                message: "Active item not found"
+            const result = await client.query(
+                `UPDATE items
+                 SET is_archived = TRUE
+                 WHERE id = $1 AND is_archived = FALSE
+                 RETURNING *`,
+                [id]
+            );
+
+            if (result.rows.length === 0) {
+                await client.query("ROLLBACK");
+                return res.status(404).json({
+                    success: false,
+                    message: "Active item not found"
+                });
+            }
+
+            const item = result.rows[0];
+
+            await client.query(
+                `INSERT INTO item_events
+                 (item_id, event_type, field_name, old_value, new_value, note, actor_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+                [
+                    item.id,
+                    "archived",
+                    "is_archived",
+                    "false",
+                    "true",
+                    "Inventory item archived",
+                    req.user.id
+                ]
+            );
+
+            await client.query("COMMIT");
+
+            return res.json({
+                success: true,
+                message: "Item archived successfully!",
+                item
             });
+
+        } catch (error) {
+            await client.query("ROLLBACK");
+            console.error("Archive item error:", error.message);
+
+            return res.status(500).json({
+                success: false,
+                message: "Failed to archive item"
+            });
+        } finally {
+            client.release();
         }
-
-        res.json({
-            success: true,
-            message: "Item archived successfully!",
-            item: result.rows[0]
-        });
-
-    } catch (error) {
-        console.error("Archive item error:", error.message);
-
-        res.status(500).json({
-            success: false,
-            message: "Failed to archive item"
-        });
     }
-});
+);
 
 
 // Restore an archived inventory item
@@ -1671,39 +1704,66 @@ app.patch(
     authenticateToken,
     authorizeRole("manager"),
     async (req, res) => {
-    const { id } = req.params;
+        const { id } = req.params;
+        const client = await pool.connect();
 
-    try {
-        const result = await pool.query(
-            `UPDATE items
-             SET is_archived = FALSE
-             WHERE id = $1 AND is_archived = TRUE
-             RETURNING *`,
-            [id]
-        );
+        try {
+            await client.query("BEGIN");
 
-        if (result.rows.length === 0) {
-            return res.status(404).json({
-                success: false,
-                message: "Archived item not found"
+            const result = await client.query(
+                `UPDATE items
+                 SET is_archived = FALSE
+                 WHERE id = $1 AND is_archived = TRUE
+                 RETURNING *`,
+                [id]
+            );
+
+            if (result.rows.length === 0) {
+                await client.query("ROLLBACK");
+                return res.status(404).json({
+                    success: false,
+                    message: "Archived item not found"
+                });
+            }
+
+            const item = result.rows[0];
+
+            await client.query(
+                `INSERT INTO item_events
+                 (item_id, event_type, field_name, old_value, new_value, note, actor_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+                [
+                    item.id,
+                    "restored",
+                    "is_archived",
+                    "true",
+                    "false",
+                    "Inventory item restored",
+                    req.user.id
+                ]
+            );
+
+            await client.query("COMMIT");
+
+            return res.json({
+                success: true,
+                message: "Item restored successfully!",
+                item
             });
+
+        } catch (error) {
+            await client.query("ROLLBACK");
+            console.error("Restore item error:", error.message);
+
+            return res.status(500).json({
+                success: false,
+                message: "Failed to restore item"
+            });
+        } finally {
+            client.release();
         }
-
-        res.json({
-            success: true,
-            message: "Item restored successfully!",
-            item: result.rows[0]
-        });
-
-    } catch (error) {
-        console.error("Restore item error:", error.message);
-
-        res.status(500).json({
-            success: false,
-            message: "Failed to restore item"
-        });
     }
-});
+);
 
  // Get all categories
 app.get("/api/categories", async (req, res) => {
