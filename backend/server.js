@@ -985,7 +985,44 @@ app.post(
              RETURNING *`,
             [item_id, receivedQuantity, location_id, reason, req.user.id]
         );
+// Check total stock across all locations
+const stockAfterReceipt = await client.query(
+    `SELECT
+        COALESCE(SUM(
+            CASE
+                WHEN movement_type = 'receipt' THEN quantity
+                WHEN movement_type = 'issue' THEN -quantity
+                WHEN movement_type = 'adjustment'
+                    AND adjustment_direction = 'increase'
+                    THEN quantity
+                WHEN movement_type = 'adjustment'
+                    AND adjustment_direction = 'decrease'
+                    THEN -quantity
+                ELSE 0
+            END
+        ), 0) AS total_stock
+     FROM stock_movements
+     WHERE item_id = $1`,
+    [item_id]
+);
 
+const reorderResult = await client.query(
+    `SELECT reorder_level
+     FROM items
+     WHERE id = $1`,
+    [item_id]
+);
+
+if (
+    Number(stockAfterReceipt.rows[0].total_stock) >
+    Number(reorderResult.rows[0].reorder_level)
+) {
+    await client.query(
+        `DELETE FROM alert_dismissals
+         WHERE item_id = $1`,
+        [item_id]
+    );
+}
         await client.query("COMMIT");
 
         res.status(201).json({
@@ -1681,7 +1718,44 @@ app.post(
                 req.user.id
             ]
         );
+// Check total stock across all locations after adjustment
+const stockAfterAdjustment = await client.query(
+    `SELECT
+        COALESCE(SUM(
+            CASE
+                WHEN movement_type = 'receipt' THEN quantity
+                WHEN movement_type = 'issue' THEN -quantity
+                WHEN movement_type = 'adjustment'
+                    AND adjustment_direction = 'increase'
+                    THEN quantity
+                WHEN movement_type = 'adjustment'
+                    AND adjustment_direction = 'decrease'
+                    THEN -quantity
+                ELSE 0
+            END
+        ), 0) AS total_stock
+     FROM stock_movements
+     WHERE item_id = $1`,
+    [item_id]
+);
 
+const reorderResult = await client.query(
+    `SELECT reorder_level
+     FROM items
+     WHERE id = $1`,
+    [item_id]
+);
+
+if (
+    Number(stockAfterAdjustment.rows[0].total_stock) >
+    Number(reorderResult.rows[0].reorder_level)
+) {
+    await client.query(
+        `DELETE FROM alert_dismissals
+         WHERE item_id = $1`,
+        [item_id]
+    );
+}
         await client.query("COMMIT");
 
         const newStock = direction === "increase"
@@ -2214,6 +2288,129 @@ app.post(
     }
 );
 // Check whether staff is assigned to the requested locations
+
+// Get low-stock alerts for manager
+app.get(
+    "/api/alerts/low-stock",
+    authenticateToken,
+    authorizeRole("manager"),
+    async (req, res) => {
+        try {
+            const result = await pool.query(`
+                WITH stock_by_item AS (
+                    SELECT
+                        i.id AS item_id,
+                        i.sku,
+                        i.name,
+                        i.reorder_level,
+                        COALESCE(SUM(
+                            CASE
+                                WHEN sm.movement_type = 'receipt'
+                                    THEN sm.quantity
+
+                                WHEN sm.movement_type = 'issue'
+                                    THEN -sm.quantity
+
+                                WHEN sm.movement_type = 'adjustment'
+                                    AND sm.adjustment_direction = 'increase'
+                                    THEN sm.quantity
+
+                                WHEN sm.movement_type = 'adjustment'
+                                    AND sm.adjustment_direction = 'decrease'
+                                    THEN -sm.quantity
+
+                                ELSE 0
+                            END
+                        ), 0) AS total_stock
+                    FROM items i
+                    LEFT JOIN stock_movements sm
+                        ON sm.item_id = i.id
+                    WHERE i.is_archived = FALSE
+                    GROUP BY i.id, i.sku, i.name, i.reorder_level
+                )
+                SELECT
+                    s.item_id,
+                    s.sku,
+                    s.name,
+                    s.reorder_level,
+                    s.total_stock
+                FROM stock_by_item s
+                WHERE s.total_stock <= s.reorder_level
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM alert_dismissals ad
+                      WHERE ad.item_id = s.item_id
+                  )
+                ORDER BY s.name ASC
+            `);
+
+            res.json({
+                success: true,
+                count: result.rows.length,
+                alerts: result.rows
+            });
+
+        } catch (error) {
+            console.error("Low-stock alerts error:", error.message);
+
+            res.status(500).json({
+                success: false,
+                message: "Failed to fetch low-stock alerts"
+            });
+        }
+    }
+);
+
+// Dismiss a low-stock alert (manager only)
+app.post(
+    "/api/alerts/low-stock/:itemId/dismiss",
+    authenticateToken,
+    authorizeRole("manager"),
+    async (req, res) => {
+        const { itemId } = req.params;
+
+        try {
+            // Check whether item exists and is active
+            const item = await pool.query(
+                `SELECT id
+                 FROM items
+                 WHERE id = $1 AND is_archived = FALSE`,
+                [itemId]
+            );
+
+            if (item.rows.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Active item not found"
+                });
+            }
+
+            // Record alert dismissal
+          
+          await pool.query(
+    `INSERT INTO alert_dismissals (item_id, dismissed_by)
+     VALUES ($1, $2)
+     ON CONFLICT (item_id)
+     DO UPDATE SET
+        dismissed_by = EXCLUDED.dismissed_by,
+        dismissed_at = NOW()`,
+    [itemId, req.user.id]
+);
+            return res.json({
+                success: true,
+                message: "Low-stock alert dismissed successfully"
+            });
+
+        } catch (error) {
+            console.error("Dismiss alert error:", error.message);
+
+            return res.status(500).json({
+                success: false,
+                message: "Failed to dismiss alert"
+            });
+        }
+    }
+);
 
 // Dashboard summary API
 app.get(
