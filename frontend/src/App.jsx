@@ -1,7 +1,8 @@
-
+import { useState } from 'react';
 import './App.css';
 
 function App() {
+  const [activePage, setActivePage] = useState('Dashboard');
   const menuItems = [
     { icon: '⌂', label: 'Dashboard' },
     { icon: '▤', label: 'Inventory' },
@@ -30,17 +31,22 @@ function App() {
         <p className="menu-heading">WORKSPACE</p>
 
         <nav className="sidebar-nav">
-          {menuItems.map((item, index) => (
-            <a
-              href="#"
-              key={item.label}
-              className={index === 0 ? 'nav-link active' : 'nav-link'}
-            >
-              <span className="nav-icon">{item.icon}</span>
-              {item.label}
-            </a>
-          ))}
-        </nav>
+  {menuItems.map((item) => (
+    <button
+      key={item.label}
+      type="button"
+      onClick={() => setActivePage(item.label)}
+      className={
+        activePage === item.label
+          ? 'nav-link active'
+          : 'nav-link'
+      }
+    >
+      <span className="nav-icon">{item.icon}</span>
+      {item.label}
+    </button>
+  ))}
+</nav>
 
         <div className="sidebar-bottom">
           <div className="user-avatar">A</div>
@@ -56,8 +62,8 @@ function App() {
 
         <header className="topbar">
           <div>
-            <p className="breadcrumb">WORKSPACE / OVERVIEW</p>
-            <h1>Dashboard</h1>
+            <p className="breadcrumb">WORKSPACE / {activePage.toUpperCase()}</p>
+            <h1>{activePage}</h1>
             <p className="welcome-text">
               Here's what's happening with your inventory today.
             </p>
@@ -71,29 +77,48 @@ function App() {
           </div>
         </header>
 
-        {/* STATISTICS */}
-        <section className="stats-section">
-          <div className="section-heading">
-            <div>
-              <h2>Overview</h2>
-              <p>Your inventory at a glance</p>
-            </div>
-            <span className="live-status">● System Overview</span>
-          </div>
+        {activePage === 'Dashboard' ? (
+  <>
+    {/* STATISTICS */}
+<section className="stats-section">
+  <div className="section-heading">
+    <div>
+      <h2>Overview</h2>
+      <p>Your inventory at a glance</p>
+    </div>
+    <span className="live-status">● System Overview</span>
+  </div>
 
-          <div className="stats">
-            {stats.map((item) => (
-              <div className={`stat-card ${item.color}`} key={item.label}>
-                <div className="stat-top">
-                  <span className="stat-label">{item.label}</span>
-                  <span className="stat-icon">{item.icon}</span>
-                </div>
-                <h3>{item.value}</h3>
-                <p className="stat-note">Awaiting live data</p>
-              </div>
-            ))}
-          </div>
-        </section>
+  <div className="stats">
+    {stats.map((item) => (
+      <div className={`stat-card ${item.color}`} key={item.label}>
+        <div className="stat-top">
+          <span className="stat-label">{item.label}</span>
+          <span className="stat-icon">{item.icon}</span>
+        </div>
+        <h3>{item.value}</h3>
+        <p className="stat-note">Awaiting live data</p>
+      </div>
+    ))}
+  </div>
+</section>
+   </>
+) : (
+  <section className="dashboard-panel">
+    <div className="panel-heading">
+      <div>
+        <h2>{activePage}</h2>
+        <p>Manage your {activePage.toLowerCase()} here.</p>
+      </div>
+    </div>
+
+    <div className="stock-empty">
+      <div className="stock-empty-icon">✦</div>
+      <h3>{activePage} page is ready</h3>
+      <p>We will build this section next.</p>
+    </div>
+  </section>
+)}
 
         {/* ANALYTICS */}
         <section className="analytics-grid">

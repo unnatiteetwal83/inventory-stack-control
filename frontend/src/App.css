@@ -594,3 +594,15 @@ td {
     grid-template-columns: 1fr;
   }
 }
+.nav-link {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+
+.nav-link:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
