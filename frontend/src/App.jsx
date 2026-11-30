@@ -4,7 +4,7 @@ import './App.css';
 import ManagerDashboard from './ManagerDashboard';
 import StaffDashboard from './StaffDashboard';
 import Items from './Items';
-
+import Categories from './Categories';
 function App() {
   
   const [activePage, setActivePage] = useState('Dashboard');
@@ -109,6 +109,8 @@ function App() {
   </section>
 ) : activePage === 'Inventory' ? (
   <Items />
+) : activePage === 'Categories' ? (
+  <Categories />
 ) : (
   <section className="dashboard-panel">
     <div className="panel-heading">
@@ -117,7 +119,7 @@ function App() {
         <p>Manage your {activePage.toLowerCase()} here.</p>
       </div>
     </div>
-    
+
     <div className="stock-empty">
       <div className="stock-empty-icon">✦</div>
       <h3>{activePage} page is ready</h3>
