@@ -1,6 +1,9 @@
 
 import { useState } from 'react';
 import './App.css';
+import ManagerDashboard from './ManagerDashboard';
+import StaffDashboard from './StaffDashboard';
+import Items from './Items';
 
 function App() {
   
@@ -79,32 +82,33 @@ function App() {
           </div>
         </header>
 
-        {activePage === 'Dashboard' ? (
-  <>
-    {/* STATISTICS */}
-<section className="stats-section">
-  <div className="section-heading">
-    <div>
-      <h2>Overview</h2>
-      <p>Your inventory at a glance</p>
-    </div>
-    <span className="live-status">● System Overview</span>
-  </div>
+        
 
-  <div className="stats">
-    {stats.map((item) => (
-      <div className={`stat-card ${item.color}`} key={item.label}>
-        <div className="stat-top">
-          <span className="stat-label">{item.label}</span>
-          <span className="stat-icon">{item.icon}</span>
-        </div>
-        <h3>{item.value}</h3>
-        <p className="stat-note">Awaiting live data</p>
+{activePage === 'Dashboard' ? (
+  <section className="stats-section">
+    <div className="section-heading">
+      <div>
+        <h2>Overview</h2>
+        <p>Your inventory at a glance</p>
       </div>
-    ))}
-  </div>
-</section>
-   </>
+      <span className="live-status">● System Overview</span>
+    </div>
+
+    <div className="stats">
+      {stats.map((item) => (
+        <div className={`stat-card ${item.color}`} key={item.label}>
+          <div className="stat-top">
+            <span className="stat-label">{item.label}</span>
+            <span className="stat-icon">{item.icon}</span>
+          </div>
+          <h3>{item.value}</h3>
+          <p className="stat-note">Awaiting live data</p>
+        </div>
+      ))}
+    </div>
+  </section>
+) : activePage === 'Inventory' ? (
+  <Items />
 ) : (
   <section className="dashboard-panel">
     <div className="panel-heading">
@@ -113,7 +117,7 @@ function App() {
         <p>Manage your {activePage.toLowerCase()} here.</p>
       </div>
     </div>
-
+    
     <div className="stock-empty">
       <div className="stock-empty-icon">✦</div>
       <h3>{activePage} page is ready</h3>
@@ -121,6 +125,10 @@ function App() {
     </div>
   </section>
 )}
+
+{activePage === 'Dashboard' && (
+  <>
+    
 
         {/* ANALYTICS */}
         <section className="analytics-grid">
@@ -210,7 +218,8 @@ function App() {
             </table>
           </div>
         </section>
-
+  </>
+)}
         <footer className="footer">
           <p>InventoryPro · Inventory Management System</p>
           <p>Made with care ✦</p>
