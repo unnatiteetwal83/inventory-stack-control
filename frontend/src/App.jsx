@@ -12,16 +12,22 @@ import StockHistory from './StockHistory';
 function App() {
   
   const [activePage, setActivePage] = useState('Dashboard');
-  const menuItems = [
-    { icon: '⌂', label: 'Dashboard' },
-    { icon: '▤', label: 'Inventory' },
-    { icon: '▦', label: 'Categories' },
-    { icon: '⇄', label: 'Stock Management' },
-    { icon: '◷', label: 'Stock History' },
-    { icon: '⌖', label: 'Locations' },
-    
-  ];
-
+  const [userRole, setUserRole] = useState('Manager');
+ const menuItems =
+  userRole === 'Manager'
+    ? [
+        { icon: '⌂', label: 'Dashboard' },
+        { icon: '▤', label: 'Inventory' },
+        { icon: '▦', label: 'Categories' },
+        { icon: '⇄', label: 'Stock Management' },
+        { icon: '◷', label: 'Stock History' },
+        { icon: '⌖', label: 'Locations' },
+      ]
+    : [
+        { icon: '⌂', label: 'Dashboard' },
+        { icon: '⇄', label: 'Stock Management' },
+        { icon: '◷', label: 'Stock History' },
+      ];
   const stats = [
     { label: 'Total Products', value: '--', icon: '▤', color: 'pink' },
     { label: 'Categories', value: '--', icon: '▦', color: 'purple' },
@@ -72,6 +78,8 @@ function App() {
       <main className="main-content">
 
         <header className="topbar">
+         
+
           <div>
             <p className="breadcrumb">WORKSPACE / {activePage.toUpperCase()}</p>
             <h1>{activePage}</h1>
@@ -80,39 +88,48 @@ function App() {
             </p>
           </div>
 
-          <div className="topbar-actions">
-            <button className="notification-btn" aria-label="Notifications">
-              ♡
-            </button>
-            <div className="top-profile">A</div>
-          </div>
+         
+<div className="topbar-actions">
+  <div className="role-switcher">
+    <button
+      type="button"
+      onClick={() => {
+        setUserRole('Manager');
+        setActivePage('Dashboard');
+      }}
+      className={userRole === 'Manager' ? 'active' : ''}
+    >
+      Manager
+    </button>
+
+    <button
+      type="button"
+      onClick={() => {
+        setUserRole('Staff');
+        setActivePage('Dashboard');
+      }}
+      className={userRole === 'Staff' ? 'active' : ''}
+    >
+      Staff
+    </button>
+  </div>
+
+  <button className="notification-btn" aria-label="Notifications">
+    ♡
+  </button>
+
+  <div className="top-profile">A</div>
+</div>
+
         </header>
 
         
-
 {activePage === 'Dashboard' ? (
-  <section className="stats-section">
-    <div className="section-heading">
-      <div>
-        <h2>Overview</h2>
-        <p>Your inventory at a glance</p>
-      </div>
-      <span className="live-status">● System Overview</span>
-    </div>
-
-    <div className="stats">
-      {stats.map((item) => (
-        <div className={`stat-card ${item.color}`} key={item.label}>
-          <div className="stat-top">
-            <span className="stat-label">{item.label}</span>
-            <span className="stat-icon">{item.icon}</span>
-          </div>
-          <h3>{item.value}</h3>
-          <p className="stat-note">Awaiting live data</p>
-        </div>
-      ))}
-    </div>
-  </section>
+  userRole === 'Manager' ? (
+    <ManagerDashboard />
+  ) : (
+    <StaffDashboard />
+  )
 ) : activePage === 'Inventory' ? (
   <Items />
 ) : activePage === 'Categories' ? (
@@ -121,7 +138,7 @@ function App() {
   <Locations />
 ) : activePage === 'Stock Management' ? (
   <StockManagement />
-  ) : activePage === 'Stock History' ? (
+) : activePage === 'Stock History' ? (
   <StockHistory />
 ) : (
   <section className="dashboard-panel">
@@ -140,7 +157,7 @@ function App() {
   </section>
 )}
 
-{activePage === 'Dashboard' && (
+{activePage === 'Dashboard' && userRole === 'Manager' && (
   <>
     
 

@@ -24,7 +24,7 @@ function StaffDashboard() {
   ];
 
   return (
-    <section className="dashboard-panel">
+    <section className="dashboard-panel role-workspace">
       <div className="panel-heading">
         <div>
           <h2>Warehouse Staff Workspace</h2>

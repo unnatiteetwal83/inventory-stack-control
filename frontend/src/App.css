@@ -1222,5 +1222,80 @@ body::before {
   gap: 14px;
   margin: 0;
 }
+/* Compact Manager and Staff Dashboard Cards */
+.role-workspace .stat-card h3 {
+  font-size: 20px;
+  line-height: 1.35;
+  margin-top: 14px;
+}
 
+.role-workspace .stat-card .stat-note {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.role-workspace .stat-card {
+  padding: 20px;
+}
+/* Different accent colours for Manager Dashboard icons */
+
+.role-workspace .stat-card:nth-child(1) .stat-icon {
+  color: #70BFFF;
+  background: rgba(112, 191, 255, 0.15);
+}
+
+.role-workspace .stat-card:nth-child(2) .stat-icon {
+  color: #B794F6;
+  background: rgba(183, 148, 246, 0.15);
+}
+
+.role-workspace .stat-card:nth-child(3) .stat-icon {
+  color: #79D6B5;
+  background: rgba(121, 214, 181, 0.15);
+}
+
+.role-workspace .stat-card:nth-child(4) .stat-icon {
+  color: #F28C91;
+  background: rgba(242, 140, 145, 0.15);
+}
+
+.role-workspace .stat-card:nth-child(5) .stat-icon {
+  color: #DFA0C1;
+  background: rgba(223, 160, 193, 0.15);
+}
+/* Manager / Staff Role Switcher */
+.role-switcher {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px;
+  border: 1px solid rgba(223, 160, 193, 0.25);
+  border-radius: 12px;
+  background: rgba(223, 160, 193, 0.08);
+}
+
+.role-switcher button {
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #c5b3ca;
+  padding: 9px 17px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+
+.role-switcher button:hover {
+  background: rgba(223, 160, 193, 0.13);
+  color: #ffffff;
+}
+
+.role-switcher button.active {
+  background: linear-gradient(135deg, #d99ac5, #a982c9);
+  color: #ffffff;
+  box-shadow: 0 3px 12px rgba(217, 154, 197, 0.2);
+}
 

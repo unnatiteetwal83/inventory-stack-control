@@ -29,7 +29,7 @@ function ManagerDashboard() {
   ];
 
   return (
-    <section className="dashboard-panel">
+    <section className="dashboard-panel role-workspace">
       <div className="panel-heading">
         <div>
           <h2>Manager Workspace</h2>
