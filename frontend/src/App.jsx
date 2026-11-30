@@ -14,7 +14,9 @@ function App() {
   const [activePage, setActivePage] = useState('Dashboard');
   const [userRole, setUserRole] = useState('Manager');
  const [lowStockCount, setLowStockCount] = useState(3);
-  const menuItems =
+  const [items, setItems] = useState([]);
+  const [locations, setLocations] = useState([]);
+ const menuItems =
   userRole === 'Manager'
     ? [
         { icon: '⌂', label: 'Dashboard' },
@@ -155,13 +157,13 @@ function App() {
     <StaffDashboard />
   )
 ) : activePage === 'Inventory' ? (
-  <Items />
+  <Items items={items} setItems={setItems} />
 ) : activePage === 'Categories' ? (
   <Categories />
 ) : activePage === 'Locations' ? (
-  <Locations />
+  <Locations locations={locations} setLocations={setLocations} />
 ) : activePage === 'Stock Management' ? (
-  <StockManagement />
+  <StockManagement items={items} setItems={setItems} locations={locations} />
 ) : activePage === 'Stock History' ? (
   <StockHistory />
   ) : activePage === 'Low Stock Alerts' ? (

@@ -2,11 +2,11 @@
 import { useState } from 'react';
 import './Items.css';
 
-function Items() {
-  const [items, setItems] = useState([]);
+function Items({ items, setItems }) {
+  
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
-  const [showArchived, setShowArchived] = useState(false);
+  const [archiveFilter, setArchiveFilter] = useState('Active');
 const [importReport, setImportReport] = useState(null);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -27,10 +27,11 @@ const [importReport, setImportReport] = useState(null);
 
   const [form, setForm] = useState(emptyForm);
 
-  const visibleItems = items.filter((item) =>
-    showArchived ? item.archived : !item.archived
-  );
-
+  const visibleItems = items.filter((item) => {
+  if (archiveFilter === 'Active') return !item.archived;
+  if (archiveFilter === 'Archived') return item.archived;
+  return true;
+});
   const categories = [
     ...new Set(items.filter((item) => !item.archived).map((item) => item.category)),
   ];
@@ -45,12 +46,10 @@ const [importReport, setImportReport] = useState(null);
 
     const isLowStock =
       Number(item.onHand ?? 0) <= Number(item.reorderLevel);
-
-    const matchesStock =
-      stockFilter === 'All' ||
-      (stockFilter === 'Low Stock' && isLowStock) ||
-      (stockFilter === 'Healthy Stock' && !isLowStock);
-
+const matchesStock =
+  stockFilter === 'All' ||
+  (stockFilter === 'At or Below Reorder Level' && isLowStock) ||
+  (stockFilter === 'Above Reorder Level' && !isLowStock);
     return matchesSearch && matchesCategory && matchesStock;
   });
 
@@ -62,6 +61,9 @@ const [importReport, setImportReport] = useState(null);
     if (sortBy === 'reorderLevel') {
       return Number(b.reorderLevel) - Number(a.reorderLevel);
     }
+    if (sortBy === 'onHand') {
+  return Number(a.onHand ?? 0) - Number(b.onHand ?? 0);
+}
 
     return 0;
   });
@@ -155,6 +157,7 @@ const [importReport, setImportReport] = useState(null);
     setStockFilter('All');
     setSortBy('name');
     setCurrentPage(1);
+    setArchiveFilter('Active');
   };
 const handleImportCSV = (e) => {
   const file = e.target.files[0];
@@ -437,20 +440,29 @@ const handleExportCSV = () => {
         </form>
       )}
 
-      <div className="items-toolbar">
-        <h3>{showArchived ? 'Archived Items' : 'Active Items'}</h3>
+     
+<div className="items-toolbar">
+  <h3>
+    {archiveFilter === 'Archived'
+      ? 'Archived Items'
+      : archiveFilter === 'All'
+      ? 'All Items'
+      : 'Active Items'}
+  </h3>
 
-        <button
-          className="items-secondary-btn"
-          onClick={() => {
-            setShowArchived(!showArchived);
-            setCurrentPage(1);
-          }}
-        >
-          {showArchived ? 'View Active Items' : 'View Archived Items'}
-        </button>
-      </div>
-
+  <select
+    value={archiveFilter}
+    onChange={(e) => {
+      setArchiveFilter(e.target.value);
+      setCurrentPage(1);
+    }}
+    aria-label="Filter items by archive status"
+  >
+    <option value="All">All Items</option>
+    <option value="Active">Active Items</option>
+    <option value="Archived">Archived Items</option>
+  </select>
+</div>
       <div className="items-filters">
         <input
           type="text"
@@ -485,8 +497,12 @@ const handleExportCSV = () => {
           }}
         >
           <option value="All">All Stock</option>
-          <option value="Low Stock">Low Stock</option>
-          <option value="Healthy Stock">Healthy Stock</option>
+<option value="At or Below Reorder Level">
+  At or Below Reorder Level
+</option>
+<option value="Above Reorder Level">
+  Above Reorder Level
+</option>
         </select>
 
         <select
@@ -498,6 +514,7 @@ const handleExportCSV = () => {
         >
           <option value="name">Sort by Name</option>
           <option value="reorderLevel">Sort by Reorder Level</option>
+          <option value="onHand">Sort by On-Hand Quantity</option>
         </select>
 
         <button
@@ -517,6 +534,7 @@ const handleExportCSV = () => {
               <th>CATEGORY</th>
               <th>UNIT</th>
               <th>REORDER LEVEL</th>
+              <th>ON-HAND QTY</th>
               <th>STOCK STATUS</th>
               <th>ACTIONS</th>
             </tr>
@@ -525,7 +543,7 @@ const handleExportCSV = () => {
           <tbody>
             {paginatedItems.length === 0 ? (
               <tr>
-                <td colSpan="7" className="items-empty">
+                <td colSpan="8" className="items-empty">
                   No items found. Try changing your filters.
                 </td>
               </tr>
@@ -545,20 +563,21 @@ const handleExportCSV = () => {
                     <td>{item.unit}</td>
                     <td>{item.reorderLevel}</td>
                     <td>
+                        <td>{Number(item.onHand ?? 0)}</td>
                       <span className={lowStock ? 'item-low-stock' : 'item-healthy-stock'}>
                         {lowStock ? 'Low Stock' : 'Healthy'}
                       </span>
                     </td>
                     <td>
-                      {!showArchived && (
-                        <button onClick={() => handleEdit(item)}>
-                          Edit
-                        </button>
-                      )}
+                 {!item.archived && (
+  <button onClick={() => handleEdit(item)}>
+    Edit
+  </button>
+)}
 
-                      <button onClick={() => toggleArchive(item.id)}>
-                        {showArchived ? 'Restore' : 'Archive'}
-                      </button>
+<button onClick={() => toggleArchive(item.id)}>
+  {item.archived ? 'Restore' : 'Archive'}
+</button>   
                     </td>
                   </tr>
                 );

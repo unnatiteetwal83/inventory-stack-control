@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import './StockManagement.css';
 
-function StockManagement() {
+function StockManagement({ items, setItems,locations }) {
   const [activeTab, setActiveTab] = useState('Receipt');
   const [movements, setMovements] = useState([]);
 const [receiptImportReport, setReceiptImportReport] = useState(null);
@@ -33,36 +33,187 @@ const showToast = (message, type = 'success') => {
     setToast({ message: '', type: '' });
   }, 3000);
 };
-  const handleSubmit = (e) => {
+const getLocationStock = (item, locationId) => {
+  const stock = item.stockByLocation || {};
+
+  if (Object.keys(stock).length === 0) {
+    return Number(item.onHand ?? 0);
+  }
+
+  return Number(stock[String(locationId)] ?? 0);
+};
+
+const updateLocationStock = (item, changes, legacyLocationId) => {
+  const stock = { ...(item.stockByLocation || {}) };
+
+  // Preserve old aggregate stock when migrating to location-wise stock.
+  if (Object.keys(stock).length === 0) {
+    stock[String(legacyLocationId)] = Number(item.onHand ?? 0);
+  }
+
+  Object.entries(changes).forEach(([locationId, quantity]) => {
+    stock[String(locationId)] = quantity;
+  });
+
+  const onHand = Object.values(stock).reduce(
+    (total, quantity) => total + Number(quantity || 0),
+    0
+  );
+
+  return {
+    ...item,
+    stockByLocation: stock,
+    onHand,
+  };
+};
+ const handleSubmit = (e) => {
   e.preventDefault();
 
   if (isSubmitting) return;
 
-  if (!form.item.trim() || Number(form.quantity) <= 0 || !form.location.trim()) {
+  const quantity = Number(form.quantity);
+  const isAdjustment = activeTab === 'Adjustment';
+
+  if (
+    !form.item.trim() ||
+    !form.location ||
+    !Number.isFinite(quantity) ||
+    (isAdjustment ? quantity < 0 : quantity <= 0)
+  ) {
     showToast('Please enter valid item, quantity and location.', 'error');
     return;
   }
 
-  if (activeTab === 'Transfer' && !form.destination.trim()) {
-    showToast('Please enter destination location.', 'error');
+  const sourceLocation = locations.find(
+    (location) =>
+      String(location.id) === String(form.location) &&
+      !location.archived
+  );
+
+  if (!sourceLocation) {
+    showToast('Please select a valid active location.', 'error');
     return;
   }
 
-  if (activeTab === 'Adjustment' && !form.reason.trim()) {
+  let destinationLocation = null;
+
+  if (activeTab === 'Transfer') {
+    destinationLocation = locations.find(
+      (location) =>
+        String(location.id) === String(form.destination) &&
+        !location.archived
+    );
+
+    if (!destinationLocation) {
+      showToast('Please select a valid destination location.', 'error');
+      return;
+    }
+
+    if (String(sourceLocation.id) === String(destinationLocation.id)) {
+      showToast('Source and destination locations must be different.', 'error');
+      return;
+    }
+  }
+
+  if (isAdjustment && !form.reason.trim()) {
     showToast('Please enter an adjustment reason.', 'error');
+    return;
+  }
+
+  const matchedItem = items.find(
+    (item) =>
+      item.name.trim().toLowerCase() === form.item.trim().toLowerCase() ||
+      item.sku.trim().toLowerCase() === form.item.trim().toLowerCase()
+  );
+
+  if (!matchedItem) {
+    showToast('Item not found. Please enter a valid item name or SKU.', 'error');
+    return;
+  }
+
+  const availableStock = getLocationStock(
+    matchedItem,
+    sourceLocation.id
+  );
+
+  if (
+    (activeTab === 'Issue' || activeTab === 'Transfer') &&
+    availableStock < quantity
+  ) {
+    showToast(
+      `Insufficient stock at ${sourceLocation.name}. Available: ${availableStock}`,
+      'error'
+    );
     return;
   }
 
   setIsSubmitting(true);
 
   setTimeout(() => {
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== matchedItem.id) return item;
+
+        const sourceId = String(sourceLocation.id);
+
+        if (activeTab === 'Receipt') {
+          return updateLocationStock(
+            item,
+            {
+              [sourceId]: getLocationStock(item, sourceId) + quantity,
+            },
+            sourceId
+          );
+        }
+
+        if (activeTab === 'Issue') {
+          return updateLocationStock(
+            item,
+            {
+              [sourceId]: getLocationStock(item, sourceId) - quantity,
+            },
+            sourceId
+          );
+        }
+
+        if (activeTab === 'Transfer') {
+          const destinationId = String(destinationLocation.id);
+
+          return updateLocationStock(
+            item,
+            {
+              [sourceId]: getLocationStock(item, sourceId) - quantity,
+             
+                [destinationId]:
+  Number(item.stockByLocation?.[destinationId] ?? 0) + quantity,
+            },
+            sourceId
+          );
+        }
+
+        if (activeTab === 'Adjustment') {
+          return updateLocationStock(
+            item,
+            {
+              [sourceId]: quantity,
+            },
+            sourceId
+          );
+        }
+
+        return item;
+      })
+    );
+
     const newMovement = {
       id: Date.now(),
       item: form.item.trim(),
       type: activeTab,
-      quantity: Number(form.quantity),
-      location: form.location.trim(),
-      destination: form.destination.trim(),
+      quantity,
+      location: sourceLocation.name,
+      locationId: sourceLocation.id,
+      destination: destinationLocation?.name || '',
+      destinationId: destinationLocation?.id || '',
       reason: form.reason.trim(),
       notes: form.notes.trim(),
       date: new Date().toLocaleString(),
@@ -167,7 +318,27 @@ const handleReceiptCSVImport = (e) => {
 
       if (!row.item) rowErrors.push('Item is required');
       if (!row.location) rowErrors.push('Location is required');
+const matchedLocation = locations.find(
+  (location) =>
+    !location.archived &&
+    (
+      location.name.trim().toLowerCase() === row.location.trim().toLowerCase() ||
+      location.code.trim().toLowerCase() === row.location.trim().toLowerCase()
+    )
+);
 
+if (row.location && !matchedLocation) {
+  rowErrors.push('Location not found or archived');
+}
+      const matchedItem = items.find(
+  (item) =>
+    item.name.trim().toLowerCase() === row.item.trim().toLowerCase() ||
+    item.sku.trim().toLowerCase() === row.item.trim().toLowerCase()
+);
+
+if (row.item && !matchedItem) {
+  rowErrors.push('Item not found in Inventory');
+}
       if (
         row.quantity === '' ||
         !Number.isFinite(quantity) ||
@@ -190,17 +361,45 @@ const handleReceiptCSVImport = (e) => {
         item: row.item,
         type: 'Receipt',
         quantity,
-        location: row.location,
+        location: matchedLocation.name,
+locationId: matchedLocation.id,
         destination: '',
         reason: '',
         notes: row.notes || '',
         date: new Date().toLocaleString(),
       });
     });
+if (validMovements.length > 0) {
+  setMovements((prev) => [...validMovements, ...prev]);
 
-    if (validMovements.length > 0) {
-      setMovements((prev) => [...validMovements, ...prev]);
-    }
+  setItems((prev) =>
+    prev.map((item) => {
+      const updatedItem = { ...item };
+      let result = updatedItem;
+
+      validMovements.forEach((movement) => {
+        const matchesItem =
+          movement.item.trim().toLowerCase() === item.name.trim().toLowerCase() ||
+          movement.item.trim().toLowerCase() === item.sku.trim().toLowerCase();
+
+        if (!matchesItem) return;
+
+        const locationId = String(movement.locationId);
+        const currentStock = getLocationStock(result, locationId);
+
+        result = updateLocationStock(
+          result,
+          {
+            [locationId]: currentStock + Number(movement.quantity),
+          },
+          locationId
+        );
+      });
+
+      return result;
+    })
+  );
+}
 
     setReceiptImportReport({
       imported: validMovements.length,
@@ -304,22 +503,46 @@ reader.onerror = () => {
         <form onSubmit={handleSubmit} noValidate>
           <div className="stock-form-grid">
             <div className="stock-field">
-              <label>Item Name / SKU</label>
-              <input
-                name="item"
-                value={form.item}
-                onChange={handleChange}
-                placeholder="Enter item name or SKU"
-                required
-              />
-            </div>
+  <label>Item (Name or SKU)</label>
+  <input
+    type="text"
+    name="item"
+    value={form.item}
+    onChange={handleChange}
+    placeholder="Enter item name or SKU"
+    required
+  />
+</div>
+          <div className="stock-field">
+  <label>
+    {activeTab === 'Transfer' ? 'Source Location' : 'Location'}
+  </label>
+
+  <select
+    name="location"
+    value={form.location}
+    onChange={handleChange}
+    required
+  >
+    <option value="">Select location</option>
+    {locations
+      .filter((location) => !location.archived)
+      .map((location) => (
+        <option key={location.id} value={String(location.id)}>
+          {location.name} ({location.code})
+        </option>
+      ))}
+  </select>
+</div>
 
             <div className="stock-field">
-              <label>Quantity</label>
+              <label>
+  {activeTab === 'Adjustment' ? 'New Physical Count' : 'Quantity'}
+</label>
               <input
                 type="number"
                 name="quantity"
-                min="0.01"
+                min={activeTab === 'Adjustment' ? '0' : '0.01'}
                 step="0.01"
                 value={form.quantity}
                 onChange={handleChange}
@@ -328,29 +551,30 @@ reader.onerror = () => {
               />
             </div>
 
-            <div className="stock-field">
-              <label>
-                {activeTab === 'Transfer' ? 'Source Location' : 'Location'}
-              </label>
-              <input
-                name="location"
-                value={form.location}
-                onChange={handleChange}
-                placeholder="Enter location"
-                required
-              />
-            </div>
+  
 
             {activeTab === 'Transfer' && (
               <div className="stock-field">
                 <label>Destination Location</label>
-                <input
-                  name="destination"
-                  value={form.destination}
-                  onChange={handleChange}
-                  placeholder="Enter destination"
-                  required
-                />
+                <select
+  name="destination"
+  value={form.destination}
+  onChange={handleChange}
+  required
+>
+  <option value="">Select destination</option>
+  {locations
+    .filter(
+      (location) =>
+        !location.archived &&
+        String(location.id) !== String(form.location)
+    )
+    .map((location) => (
+      <option key={location.id} value={String(location.id)}>
+        {location.name} ({location.code})
+      </option>
+    ))}
+</select>
               </div>
             )}
 

@@ -2,8 +2,8 @@
 import { useState } from 'react';
 import './Locations.css';
 
-function Locations() {
-  const [locations, setLocations] = useState([]);
+function Locations({ locations, setLocations }) {
+
   // Temporary staff list (backend integration later)
 const [staffMembers] = useState([
   { id: 1, name: 'Staff Member 1' },
