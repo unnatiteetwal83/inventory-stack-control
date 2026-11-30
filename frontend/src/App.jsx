@@ -6,6 +6,7 @@ import StaffDashboard from './StaffDashboard';
 import Items from './Items';
 import Categories from './Categories';
 import Locations from './Locations';
+import StockManagement from './StockManagement';
 
 function App() {
   
@@ -17,6 +18,7 @@ function App() {
     { icon: '⇄', label: 'Stock Management' },
     { icon: '◷', label: 'Stock History' },
     { icon: '⌖', label: 'Locations' },
+    { icon: '⇄', label: 'Stock Management' },
   ];
 
   const stats = [
@@ -116,6 +118,8 @@ function App() {
   <Categories />
 ) : activePage === 'Locations' ? (
   <Locations />
+) : activePage === 'Stock Management' ? (
+  <StockManagement />
 ) : (
   <section className="dashboard-panel">
     <div className="panel-heading">
