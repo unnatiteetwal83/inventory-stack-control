@@ -63,6 +63,31 @@ const [receiptImportReport, setReceiptImportReport] = useState(null);
 
     alert(`${activeTab} recorded successfully!`);
   };
+ const parseCSVLine = (line) => {
+  const values = [];
+  let currentValue = '';
+  let insideQuotes = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
+    const nextChar = line[i + 1];
+
+    if (char === '"' && insideQuotes && nextChar === '"') {
+      currentValue += '"';
+      i++;
+    } else if (char === '"') {
+      insideQuotes = !insideQuotes;
+    } else if (char === ',' && !insideQuotes) {
+      values.push(currentValue.trim());
+      currentValue = '';
+    } else {
+      currentValue += char;
+    }
+  }
+
+  values.push(currentValue.trim());
+  return values;
+}; 
 const handleReceiptCSVImport = (e) => {
   const file = e.target.files[0];
 
@@ -86,10 +111,9 @@ const handleReceiptCSVImport = (e) => {
       return;
     }
 
-    const headers = lines[0]
-      .split(',')
-      .map((header) => header.trim().toLowerCase());
-
+   const headers = parseCSVLine(lines[0]).map((header) =>
+  header.trim().toLowerCase()
+);
     const requiredHeaders = ['item', 'quantity', 'location'];
 
     const missingHeaders = requiredHeaders.filter(
@@ -107,8 +131,7 @@ const handleReceiptCSVImport = (e) => {
 
     lines.slice(1).forEach((line, index) => {
       if (!line.trim()) return;
-
-      const values = line.split(',').map((value) => value.trim());
+      const values = parseCSVLine(line);
       const row = {};
 
       headers.forEach((header, i) => {
@@ -179,6 +202,7 @@ const handleReceiptCSVImport = (e) => {
     <input
       type="file"
       accept=".csv"
+      
       onChange={handleReceiptCSVImport}
       hidden
     />
@@ -187,19 +211,27 @@ const handleReceiptCSVImport = (e) => {
 {receiptImportReport && (
   <div className="receipt-import-report">
     <h3>Stock Receipt Import Report</h3>
+<div className="receipt-import-summary">
+  <div className="receipt-import-success">
+    Successfully Imported: {receiptImportReport.imported}
+  </div>
 
-    <p>Successfully Imported: {receiptImportReport.imported}</p>
-    <p>Failed Rows: {receiptImportReport.failed}</p>
-
+  <div className="receipt-import-failed">
+    Failed Rows: {receiptImportReport.failed}
+  </div>
+</div>
     {receiptImportReport.errors.length > 0 && (
       <div>
         <h4>Import Errors</h4>
-
-        {receiptImportReport.errors.map((error, index) => (
-          <p key={index}>
-            Row {error.row} | Item: {error.item} | {error.reason}
-          </p>
-        ))}
+{receiptImportReport.errors.map((error, index) => (
+  <div className="receipt-import-error" key={index}>
+    <strong>Row {error.row}</strong>
+    {' | '}
+    Item: {error.item}
+    {' | '}
+    {error.reason}
+  </div>
+))}
       </div>
     )}
 

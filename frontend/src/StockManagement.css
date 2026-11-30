@@ -287,4 +287,44 @@
   background: #29232e;
   color: #fff;
   cursor: pointer;
+}.receipt-import-report {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.receipt-import-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.receipt-import-success,
+.receipt-import-failed {
+  flex: 1;
+  min-width: 140px;
+  padding: 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.receipt-import-success {
+  background: #18372c;
+  color: #8bd9b2;
+}
+
+.receipt-import-failed {
+  background: #40252c;
+  color: #f0a1a1;
+}
+
+.receipt-import-error {
+  padding: 10px 12px;
+  margin: 8px 0;
+  background: #241c27;
+  border: 1px solid #493341;
+  border-radius: 7px;
+  color: #f0a1a1;
+  font-size: 12px;
 }
