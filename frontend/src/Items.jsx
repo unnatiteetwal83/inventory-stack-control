@@ -281,6 +281,61 @@ const handleImportCSV = (e) => {
 
   reader.readAsText(file);
 };
+
+const handleExportCSV = () => {
+  if (sortedItems.length === 0) {
+    alert('No items available to export.');
+    return;
+  }
+
+  const headers = [
+    'SKU',
+    'Name',
+    'Description',
+    'Unit',
+    'Reorder Level',
+    'Category',
+    'On Hand',
+    'Stock Status',
+    'Archived',
+  ];
+
+  const escapeCSV = (value) =>
+    `"${String(value ?? '').replace(/"/g, '""')}"`;
+
+  const rows = sortedItems.map((item) => [
+    item.sku,
+    item.name,
+    item.description,
+    item.unit,
+    item.reorderLevel,
+    item.category,
+    item.onHand ?? 0,
+    Number(item.onHand ?? 0) <= Number(item.reorderLevel)
+      ? 'Low Stock'
+      : 'Healthy',
+    item.archived ? 'Yes' : 'No',
+  ]);
+
+  const csvContent = [
+    headers.map(escapeCSV).join(','),
+    ...rows.map((row) => row.map(escapeCSV).join(',')),
+  ].join('\n');
+
+  const blob = new Blob([csvContent], {
+    type: 'text/csv;charset=utf-8;',
+  });
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+
+  link.href = url;
+  link.download = 'inventory-items.csv';
+  link.click();
+
+  URL.revokeObjectURL(url);
+};
+
   return (
     <div className="items-page">
       <div className="items-header">
@@ -305,33 +360,12 @@ const handleImportCSV = (e) => {
     hidden
   />
 </label>
-{importReport && (
-  <div className="csv-import-report">
-    <h3>CSV Import Report</h3>
-
-    <p>Successfully Imported: {importReport.imported}</p>
-    <p>Failed Rows: {importReport.failed}</p>
-
-    {importReport.errors.length > 0 && (
-      <div>
-        <h4>Import Errors</h4>
-
-        {importReport.errors.map((error, index) => (
-          <p key={index}>
-            Row {error.row} | SKU: {error.sku} | {error.reason}
-          </p>
-        ))}
-      </div>
-    )}
-
-    <button
-      className="items-secondary-btn"
-      onClick={() => setImportReport(null)}
-    >
-      Close Report
-    </button>
-  </div>
-)}
+<button
+  className="items-secondary-btn"
+  onClick={handleExportCSV}
+>
+  Export CSV
+</button>
       {showForm && (
         <form className="item-form" onSubmit={handleSubmit}>
           <h3>{editingId !== null ? 'Edit Item' : 'Create New Item'}</h3>

@@ -4,6 +4,15 @@ import './Locations.css';
 
 function Locations() {
   const [locations, setLocations] = useState([]);
+  // Temporary staff list (backend integration later)
+const [staffMembers] = useState([
+  { id: 1, name: 'Staff Member 1' },
+  { id: 2, name: 'Staff Member 2' },
+  { id: 3, name: 'Staff Member 3' },
+]);
+
+// Stores staff assignments location-wise
+const [assignments, setAssignments] = useState({});
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [showArchived, setShowArchived] = useState(false);
@@ -96,7 +105,20 @@ function Locations() {
       )
     );
   };
+const toggleStaffAssignment = (locationId, staffId) => {
+  setAssignments((prev) => {
+    const currentStaff = prev[locationId] || [];
 
+    const updatedStaff = currentStaff.includes(staffId)
+      ? currentStaff.filter((id) => id !== staffId)
+      : [...currentStaff, staffId];
+
+    return {
+      ...prev,
+      [locationId]: updatedStaff,
+    };
+  });
+};
   return (
     <div className="locations-page">
       <div className="locations-header">
@@ -184,14 +206,15 @@ function Locations() {
               <th>CODE</th>
               <th>ADDRESS</th>
               <th>STATUS</th>
-              <th>ACTIONS</th>
+               <th>ASSIGNED STAFF</th>
+                <th>ACTIONS</th>
             </tr>
           </thead>
 
           <tbody>
             {visibleLocations.length === 0 ? (
               <tr>
-                <td colSpan="5" className="location-empty">
+                <td colSpan="6" className="location-empty">
                   No locations found. Add your first location.
                 </td>
               </tr>
@@ -210,6 +233,27 @@ function Locations() {
                       {location.archived ? 'Archived' : 'Active'}
                     </span>
                   </td>
+                  <td>
+  <div className="location-staff-assignments">
+    {staffMembers.map((staff) => (
+      <label key={staff.id} className="staff-assignment-option">
+        <input
+          type="checkbox"
+          checked={(assignments[location.id] || []).includes(staff.id)}
+          onChange={() =>
+            toggleStaffAssignment(location.id, staff.id)
+          }
+          disabled={location.archived}
+        />
+        {staff.name}
+      </label>
+    ))}
+  </div>
+
+  <small>
+    {(assignments[location.id] || []).length} staff assigned
+  </small>
+</td>
                   <td>
                     <div className="location-actions">
                       {!showArchived && (

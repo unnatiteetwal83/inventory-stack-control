@@ -220,4 +220,35 @@
 .location-form button {
   background: linear-gradient(110deg, #397eb8, #7460b7);
 }
+.location-staff-assignments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 150px;
+  padding: 8px 0;
+}
 
+.staff-assignment-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #e8dce8;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.staff-assignment-option input {
+  accent-color: #d98bb5;
+  cursor: pointer;
+}
+
+.staff-assignment-option input:disabled {
+  cursor: not-allowed;
+}
+
+.location-staff-assignments + small {
+  display: block;
+  color: #b9a6bb;
+  font-size: 11px;
+  margin-top: 4px;
+}
