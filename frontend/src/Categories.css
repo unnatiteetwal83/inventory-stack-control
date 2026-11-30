@@ -196,3 +196,27 @@
     grid-template-columns: 1fr;
   }
 }
+/* BLUISH THEME — CATEGORIES */
+
+.category-card,
+.category-form,
+.categories-container {
+  border-color: rgba(112, 191, 255, 0.24);
+  box-shadow: 0 8px 28px rgba(65, 145, 220, 0.08);
+}
+
+.category-card:hover {
+  border-color: rgba(112, 191, 255, 0.55);
+  box-shadow: 0 10px 30px rgba(65, 145, 220, 0.15);
+}
+
+.category-card h3,
+.category-icon {
+  color: #91ceff;
+}
+
+.category-card button,
+.category-form button {
+  background: linear-gradient(110deg, #397eb8, #7460b7);
+}
+
