@@ -8,12 +8,13 @@ import Categories from './Categories';
 import Locations from './Locations';
 import StockManagement from './StockManagement';
 import StockHistory from './StockHistory';
-
+import LowStockAlerts from './LowStockAlerts';
 function App() {
   
   const [activePage, setActivePage] = useState('Dashboard');
   const [userRole, setUserRole] = useState('Manager');
- const menuItems =
+ const [lowStockCount, setLowStockCount] = useState(3);
+  const menuItems =
   userRole === 'Manager'
     ? [
         { icon: '⌂', label: 'Dashboard' },
@@ -21,6 +22,7 @@ function App() {
         { icon: '▦', label: 'Categories' },
         { icon: '⇄', label: 'Stock Management' },
         { icon: '◷', label: 'Stock History' },
+        { icon: '⚠', label: 'Low Stock Alerts' },
         { icon: '⌖', label: 'Locations' },
       ]
     : [
@@ -59,8 +61,15 @@ function App() {
           : 'nav-link'
       }
     >
-      <span className="nav-icon">{item.icon}</span>
-      {item.label}
+     <span className="nav-icon">{item.icon}</span>
+
+{item.label}
+
+{item.label === 'Low Stock Alerts' && lowStockCount > 0 && (
+  <span className="low-stock-nav-badge">
+    {lowStockCount}
+  </span>
+)}
     </button>
   ))}
 </nav>
@@ -125,7 +134,7 @@ function App() {
 
         
 {userRole === 'Staff' &&
-['Inventory', 'Categories', 'Locations'].includes(activePage) ? (
+['Inventory', 'Categories', 'Locations', 'Low Stock Alerts'].includes(activePage)? (
   <section className="dashboard-panel">
     <div className="panel-heading">
       <div>
@@ -155,6 +164,12 @@ function App() {
   <StockManagement />
 ) : activePage === 'Stock History' ? (
   <StockHistory />
+  ) : activePage === 'Low Stock Alerts' ? (
+  <LowStockAlerts
+  onDismiss={() =>
+    setLowStockCount((prev) => Math.max(0, prev - 1))
+  }
+/>
 ) : (
   <section className="dashboard-panel">
     <div className="panel-heading">
