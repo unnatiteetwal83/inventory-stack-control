@@ -7,7 +7,7 @@ function Items() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [showArchived, setShowArchived] = useState(false);
-
+const [importReport, setImportReport] = useState(null);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [stockFilter, setStockFilter] = useState('All');
@@ -156,7 +156,131 @@ function Items() {
     setSortBy('name');
     setCurrentPage(1);
   };
+const handleImportCSV = (e) => {
+  const file = e.target.files[0];
 
+  if (!file) return;
+
+  if (!file.name.toLowerCase().endsWith('.csv')) {
+    alert('Please select a CSV file.');
+    e.target.value = '';
+    return;
+  }
+
+  const reader = new FileReader();
+
+  reader.onload = (event) => {
+    const text = event.target.result;
+    const lines = text.trim().split(/\r?\n/);
+
+    if (lines.length < 2) {
+      alert('CSV file is empty or has no data rows.');
+      return;
+    }
+
+    const headers = lines[0]
+      .split(',')
+      .map((header) => header.trim().toLowerCase());
+
+    const requiredHeaders = [
+      'sku',
+      'name',
+      'description',
+      'unit',
+      'reorderlevel',
+      'category',
+    ];
+
+    const missingHeaders = requiredHeaders.filter(
+      (header) => !headers.includes(header)
+    );
+
+    if (missingHeaders.length > 0) {
+      alert(`Missing columns: ${missingHeaders.join(', ')}`);
+      return;
+    }
+
+    const validItems = [];
+    const errors = [];
+    const seenSkus = new Set(
+      items.map((item) => item.sku.trim().toLowerCase())
+    );
+
+    lines.slice(1).forEach((line, index) => {
+      if (!line.trim()) return;
+
+      const values = line.split(',').map((value) => value.trim());
+
+      const row = {};
+      headers.forEach((header, i) => {
+        row[header] = values[i] ?? '';
+      });
+
+      const sku = row.sku;
+      const name = row.name;
+      const reorderLevel = Number(row.reorderlevel);
+
+      const rowErrors = [];
+
+      if (!sku) rowErrors.push('SKU is required');
+      if (!name) rowErrors.push('Name is required');
+      if (!row.unit) rowErrors.push('Unit is required');
+      if (!row.category) rowErrors.push('Category is required');
+
+      if (
+        row.reorderlevel === '' ||
+        !Number.isFinite(reorderLevel) ||
+        reorderLevel < 0
+      ) {
+        rowErrors.push('Invalid reorder level');
+      }
+
+      const normalizedSku = sku.toLowerCase();
+
+      if (sku && seenSkus.has(normalizedSku)) {
+        rowErrors.push('Duplicate SKU');
+      }
+
+      if (rowErrors.length > 0) {
+        errors.push({
+          row: index + 2,
+          sku: sku || 'N/A',
+          reason: rowErrors.join(', '),
+        });
+        return;
+      }
+
+      seenSkus.add(normalizedSku);
+
+      validItems.push({
+        id: Date.now() + index,
+        sku,
+        name,
+        description: row.description,
+        unit: row.unit,
+        reorderLevel: String(reorderLevel),
+        category: row.category,
+        onHand: 0,
+        archived: false,
+      });
+    });
+
+    if (validItems.length > 0) {
+      setItems((prev) => [...prev, ...validItems]);
+      setCurrentPage(1);
+    }
+
+    setImportReport({
+      imported: validItems.length,
+      failed: errors.length,
+      errors,
+    });
+
+    e.target.value = '';
+  };
+
+  reader.readAsText(file);
+};
   return (
     <div className="items-page">
       <div className="items-header">
@@ -172,8 +296,42 @@ function Items() {
           + Add New Item
         </button>
       </div>
+<label className="items-secondary-btn csv-import-btn">
+  Import CSV
+  <input
+    type="file"
+    accept=".csv"
+    onChange={handleImportCSV}
+    hidden
+  />
+</label>
+{importReport && (
+  <div className="csv-import-report">
+    <h3>CSV Import Report</h3>
 
-      
+    <p>Successfully Imported: {importReport.imported}</p>
+    <p>Failed Rows: {importReport.failed}</p>
+
+    {importReport.errors.length > 0 && (
+      <div>
+        <h4>Import Errors</h4>
+
+        {importReport.errors.map((error, index) => (
+          <p key={index}>
+            Row {error.row} | SKU: {error.sku} | {error.reason}
+          </p>
+        ))}
+      </div>
+    )}
+
+    <button
+      className="items-secondary-btn"
+      onClick={() => setImportReport(null)}
+    >
+      Close Report
+    </button>
+  </div>
+)}
       {showForm && (
         <form className="item-form" onSubmit={handleSubmit}>
           <h3>{editingId !== null ? 'Edit Item' : 'Create New Item'}</h3>

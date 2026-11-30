@@ -248,3 +248,37 @@
     flex-wrap: wrap;
   }
 }
+/* CSV Import Button and Report */
+
+.csv-import-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.csv-import-report {
+  margin: 20px 0;
+  padding: 20px;
+  background: #17141c;
+  border: 1px solid #39333f;
+  border-radius: 10px;
+  color: #f4f1f5;
+}
+
+.csv-import-report h3 {
+  margin-top: 0;
+  color: #d99bb8;
+}
+
+.csv-import-report p {
+  font-size: 13px;
+  margin: 10px 0;
+  color: #c9c1cd;
+}
+
+.csv-import-report h4 {
+  margin-top: 18px;
+  color: #f0a1a1;
+}
