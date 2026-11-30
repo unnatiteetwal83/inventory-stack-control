@@ -385,3 +385,133 @@
     transform: rotate(360deg);
   }
 }
+/* Item Activity Timeline */
+
+.item-timeline-section {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  padding: 24px;
+  margin-bottom: 24px;
+}
+
+.timeline-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.timeline-header h3 {
+  margin: 0 0 6px;
+  color: #f4dce9;
+}
+
+.timeline-header p {
+  margin: 0;
+  color: #aaa0b5;
+  font-size: 13px;
+}
+
+.timeline-header select {
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(220, 170, 205, 0.25);
+  background: #292333;
+  color: #f5eaf2;
+  outline: none;
+}
+
+.item-timeline {
+  position: relative;
+  padding-left: 12px;
+}
+
+.timeline-event {
+  display: flex;
+  gap: 18px;
+  position: relative;
+  padding-bottom: 28px;
+}
+
+.timeline-event:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 14px;
+  bottom: 0;
+  width: 2px;
+  background: rgba(206, 151, 190, 0.3);
+}
+
+.timeline-dot {
+  width: 12px;
+  height: 12px;
+  min-width: 12px;
+  border-radius: 50%;
+  background: #d89bc2;
+  margin-top: 5px;
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 0 10px rgba(216, 155, 194, 0.4);
+}
+
+.timeline-event-content {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  padding: 16px;
+}
+
+.timeline-event-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.timeline-event-top h4 {
+  margin: 0;
+  color: #ead1e2;
+  font-size: 14px;
+}
+
+.timeline-event-top span {
+  color: #a99bb4;
+  font-size: 12px;
+}
+
+.timeline-field {
+  color: #d9c6d7;
+  font-size: 13px;
+  margin: 12px 0 8px;
+}
+
+.timeline-notes {
+  color: #aaa0b5;
+  font-size: 13px;
+  margin: 0 0 10px;
+}
+
+.timeline-actor {
+  color: #c5a3d8;
+  font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .timeline-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .timeline-header select {
+    width: 100%;
+  }
+
+  .item-timeline-section {
+    padding: 16px;
+  }
+}

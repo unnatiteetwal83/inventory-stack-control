@@ -53,7 +53,66 @@ function StockHistory() {
       actor: 'Admin',
     },
   ]);
+const [itemTimelines] = useState({
+  ITEM001: [
+    {
+      id: 1,
+      action: 'Item Created',
+      field: 'Item',
+      oldValue: '—',
+      newValue: 'Wireless Mouse',
+      actor: 'Admin',
+      date: '2026-11-25 09:30 AM',
+      notes: 'New inventory item created.',
+    },
+    {
+      id: 2,
+      action: 'Name Updated',
+      field: 'Name',
+      oldValue: 'Wireless Mouse',
+      newValue: 'Wireless Mouse Pro',
+      actor: 'Admin',
+      date: '2026-11-27 11:00 AM',
+      notes: 'Updated item name.',
+    },
+    {
+      id: 3,
+      action: 'Reorder Level Updated',
+      field: 'Reorder Level',
+      oldValue: '10',
+      newValue: '15',
+      actor: 'Admin',
+      date: '2026-11-29 10:00 AM',
+      notes: 'Increased reorder level.',
+    },
+    {
+      id: 4,
+      action: 'Staff Note',
+      field: 'Note',
+      oldValue: '—',
+      newValue: 'Stock checked and verified.',
+      actor: 'Staff',
+      date: '2026-11-29 12:30 PM',
+      notes: 'Stock checked and verified.',
+    },
+  ],
 
+  ITEM002: [
+    {
+      id: 1,
+      action: 'Item Created',
+      field: 'Item',
+      oldValue: '—',
+      newValue: 'USB Keyboard',
+      actor: 'Admin',
+      date: '2026-11-26 10:00 AM',
+      notes: 'New inventory item created.',
+    },
+  ],
+});
+const [selectedItem, setSelectedItem] = useState('ITEM001');
+
+const selectedTimeline = itemTimelines[selectedItem] || [];
   const filteredMovements = movements.filter((movement) => {
     const matchesSearch =
       movement.item.toLowerCase().includes(search.toLowerCase()) ||
@@ -98,7 +157,51 @@ function StockHistory() {
           <h3>{movements.filter((m) => m.type === 'Transfer').length}</h3>
         </div>
       </div>
+<div className="item-timeline-section">
+  <div className="timeline-header">
+    <div>
+      <h3>Item Activity Timeline</h3>
+      <p>View the complete history of an inventory item.</p>
+    </div>
 
+    <select
+      value={selectedItem}
+      onChange={(e) => setSelectedItem(e.target.value)}
+    >
+      <option value="ITEM001">Wireless Mouse (ITEM001)</option>
+      <option value="ITEM002">USB Keyboard (ITEM002)</option>
+    </select>
+  </div>
+
+  <div className="item-timeline">
+    {selectedTimeline.map((event) => (
+      <div className="timeline-event" key={event.id}>
+        <div className="timeline-dot"></div>
+
+        <div className="timeline-event-content">
+          <div className="timeline-event-top">
+            <h4>{event.action}</h4>
+            <span>{event.date}</span>
+          </div>
+
+          <p className="timeline-field">
+            {event.field}: {event.oldValue} → {event.newValue}
+          </p>
+
+          <p className="timeline-notes">{event.notes}</p>
+
+          <span className="timeline-actor">
+            Recorded by: {event.actor}
+          </span>
+        </div>
+      </div>
+    ))}
+
+    {selectedTimeline.length === 0 && (
+      <p className="history-empty">No item history available.</p>
+    )}
+  </div>
+</div> 
       <div className="history-content">
         <div className="history-toolbar">
           <input
