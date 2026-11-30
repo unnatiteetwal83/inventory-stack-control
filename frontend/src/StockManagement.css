@@ -232,3 +232,59 @@
     width: auto;
   }
 }
+/* Bulk Stock Receipt CSV Import */
+
+.stock-import-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 18px;
+  border: 1px solid #d99bb8;
+  border-radius: 8px;
+  background: #29202b;
+  color: #e8b4cc;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.stock-import-btn:hover {
+  background: #3a2938;
+  border-color: #efb5d0;
+}
+
+.receipt-import-report {
+  margin: 20px 0;
+  padding: 20px;
+  background: #17141c;
+  border: 1px solid #39333f;
+  border-radius: 10px;
+  color: #f4f1f5;
+}
+
+.receipt-import-report h3 {
+  margin-top: 0;
+  color: #d99bb8;
+}
+
+.receipt-import-report p {
+  margin: 10px 0;
+  color: #c9c1cd;
+  font-size: 13px;
+}
+
+.receipt-import-report h4 {
+  margin-top: 18px;
+  color: #f0a1a1;
+}
+
+.receipt-import-report button {
+  margin-top: 12px;
+  padding: 9px 16px;
+  border: 1px solid #514657;
+  border-radius: 7px;
+  background: #29232e;
+  color: #fff;
+  cursor: pointer;
+}

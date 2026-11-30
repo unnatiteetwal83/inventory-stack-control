@@ -5,7 +5,7 @@ import './StockManagement.css';
 function StockManagement() {
   const [activeTab, setActiveTab] = useState('Receipt');
   const [movements, setMovements] = useState([]);
-
+const [receiptImportReport, setReceiptImportReport] = useState(null);
   const [form, setForm] = useState({
     item: '',
     quantity: '',
@@ -63,16 +63,154 @@ function StockManagement() {
 
     alert(`${activeTab} recorded successfully!`);
   };
+const handleReceiptCSVImport = (e) => {
+  const file = e.target.files[0];
 
+  if (!file) return;
+
+  if (!file.name.toLowerCase().endsWith('.csv')) {
+    alert('Please select a CSV file.');
+    e.target.value = '';
+    return;
+  }
+
+  const reader = new FileReader();
+
+  reader.onload = (event) => {
+    const text = event.target.result;
+    const lines = text.trim().split(/\r?\n/);
+
+    if (lines.length < 2) {
+      alert('CSV file is empty or has no data rows.');
+      e.target.value = '';
+      return;
+    }
+
+    const headers = lines[0]
+      .split(',')
+      .map((header) => header.trim().toLowerCase());
+
+    const requiredHeaders = ['item', 'quantity', 'location'];
+
+    const missingHeaders = requiredHeaders.filter(
+      (header) => !headers.includes(header)
+    );
+
+    if (missingHeaders.length > 0) {
+      alert(`Missing columns: ${missingHeaders.join(', ')}`);
+      e.target.value = '';
+      return;
+    }
+
+    const validMovements = [];
+    const errors = [];
+
+    lines.slice(1).forEach((line, index) => {
+      if (!line.trim()) return;
+
+      const values = line.split(',').map((value) => value.trim());
+      const row = {};
+
+      headers.forEach((header, i) => {
+        row[header] = values[i] ?? '';
+      });
+
+      const quantity = Number(row.quantity);
+      const rowErrors = [];
+
+      if (!row.item) rowErrors.push('Item is required');
+      if (!row.location) rowErrors.push('Location is required');
+
+      if (
+        row.quantity === '' ||
+        !Number.isFinite(quantity) ||
+        quantity <= 0
+      ) {
+        rowErrors.push('Invalid quantity');
+      }
+
+      if (rowErrors.length > 0) {
+        errors.push({
+          row: index + 2,
+          item: row.item || 'N/A',
+          reason: rowErrors.join(', '),
+        });
+        return;
+      }
+
+      validMovements.push({
+        id: Date.now() + index,
+        item: row.item,
+        type: 'Receipt',
+        quantity,
+        location: row.location,
+        destination: '',
+        reason: '',
+        notes: row.notes || '',
+        date: new Date().toLocaleString(),
+      });
+    });
+
+    if (validMovements.length > 0) {
+      setMovements((prev) => [...validMovements, ...prev]);
+    }
+
+    setReceiptImportReport({
+      imported: validMovements.length,
+      failed: errors.length,
+      errors,
+    });
+
+    e.target.value = '';
+  };
+
+  reader.readAsText(file);
+};
   return (
     <div className="stock-management-page">
       <div className="stock-management-header">
-        <div>
-          <h2>Stock Management</h2>
-          <p>Record and manage inventory stock movements.</p>
-        </div>
-      </div>
+  <div>
+    <h2>Stock Management</h2>
+    <p>Record and manage inventory stock movements.</p>
+  </div>
 
+  <label className="stock-import-btn">
+    Import Receipts CSV
+    <input
+      type="file"
+      accept=".csv"
+      onChange={handleReceiptCSVImport}
+      hidden
+    />
+  </label>
+</div>
+{receiptImportReport && (
+  <div className="receipt-import-report">
+    <h3>Stock Receipt Import Report</h3>
+
+    <p>Successfully Imported: {receiptImportReport.imported}</p>
+    <p>Failed Rows: {receiptImportReport.failed}</p>
+
+    {receiptImportReport.errors.length > 0 && (
+      <div>
+        <h4>Import Errors</h4>
+
+        {receiptImportReport.errors.map((error, index) => (
+          <p key={index}>
+            Row {error.row} | Item: {error.item} | {error.reason}
+          </p>
+        ))}
+      </div>
+    )}
+
+    <button
+      type="button"
+      onClick={() => setReceiptImportReport(null)}
+    >
+      Close Report
+    </button>
+  </div>
+)}
       <div className="stock-tabs">
         {tabs.map((tab) => (
           <button
