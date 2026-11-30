@@ -157,7 +157,9 @@ function App() {
     <StaffDashboard />
   )
 ) : activePage === 'Inventory' ? (
-  <Items items={items} setItems={setItems} />
+  <Items items={items} setItems={setItems} locations={
+    locations}
+   />
 ) : activePage === 'Categories' ? (
   <Categories />
 ) : activePage === 'Locations' ? (

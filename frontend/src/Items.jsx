@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import './Items.css';
 
-function Items({ items, setItems }) {
+function Items({ items, setItems,locations }) {
   
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -11,6 +11,7 @@ const [importReport, setImportReport] = useState(null);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [stockFilter, setStockFilter] = useState('All');
+ const [locationFilter, setLocationFilter] = useState('All');
   const [sortBy, setSortBy] = useState('name');
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -44,15 +45,33 @@ const [importReport, setImportReport] = useState(null);
     const matchesCategory =
       categoryFilter === 'All' || item.category === categoryFilter;
 
-    const isLowStock =
-      Number(item.onHand ?? 0) <= Number(item.reorderLevel);
+   const currentOnHand =
+  locationFilter === 'All'
+    ? Number(item.onHand ?? 0)
+    : Number(
+        item.stockByLocation?.[String(locationFilter)] ?? 0
+      );
+
+const isLowStock =
+  currentOnHand <= Number(item.reorderLevel);
+
+const matchesLocation =
+  locationFilter === 'All' ||
+  Object.prototype.hasOwnProperty.call(
+    item.stockByLocation || {},
+    String(locationFilter)
+  );
 const matchesStock =
   stockFilter === 'All' ||
   (stockFilter === 'At or Below Reorder Level' && isLowStock) ||
   (stockFilter === 'Above Reorder Level' && !isLowStock);
-    return matchesSearch && matchesCategory && matchesStock;
+    return (
+  matchesSearch &&
+  matchesCategory &&
+  matchesStock &&
+  matchesLocation
+);
   });
-
   const sortedItems = [...filteredItems].sort((a, b) => {
     if (sortBy === 'name') {
       return a.name.localeCompare(b.name);
@@ -488,7 +507,23 @@ const handleExportCSV = () => {
             </option>
           ))}
         </select>
+<select
+  value={locationFilter}
+  onChange={(e) => {
+    setLocationFilter(e.target.value);
+    setCurrentPage(1);
+  }}
+>
+  <option value="All">All Locations</option>
 
+  {(locations || [])
+    .filter((location) => !location.archived)
+    .map((location) => (
+      <option key={location.id} value={String(location.id)}>
+        {location.name}
+      </option>
+    ))}
+</select>
         <select
           value={stockFilter}
           onChange={(e) => {
@@ -549,9 +584,15 @@ const handleExportCSV = () => {
               </tr>
             ) : (
               paginatedItems.map((item) => {
-                const lowStock =
-                  Number(item.onHand ?? 0) <= Number(item.reorderLevel);
+               const currentOnHand =
+  locationFilter === 'All'
+    ? Number(item.onHand ?? 0)
+    : Number(
+        item.stockByLocation?.[String(locationFilter)] ?? 0
+      );
 
+const lowStock =
+  currentOnHand <= Number(item.reorderLevel);
                 return (
                   <tr key={item.id}>
                     <td>{item.sku}</td>
@@ -561,25 +602,27 @@ const handleExportCSV = () => {
                     </td>
                     <td>{item.category}</td>
                     <td>{item.unit}</td>
-                    <td>{item.reorderLevel}</td>
-                    <td>
-                        <td>{Number(item.onHand ?? 0)}</td>
-                      <span className={lowStock ? 'item-low-stock' : 'item-healthy-stock'}>
-                        {lowStock ? 'Low Stock' : 'Healthy'}
-                      </span>
-                    </td>
-                    <td>
-                 {!item.archived && (
-  <button onClick={() => handleEdit(item)}>
-    Edit
-  </button>
-)}
+                     <td>{item.reorderLevel}</td>
 
-<button onClick={() => toggleArchive(item.id)}>
-  {item.archived ? 'Restore' : 'Archive'}
-</button>   
-                    </td>
-                  </tr>
+<td>{Number(item.onHand ?? 0)}</td>
+
+<td>
+  <span className={lowStock ? 'item-low-stock' : 'item-healthy-stock'}>
+    {lowStock ? 'Low Stock' : 'Healthy'}
+  </span>
+</td>
+
+<td>
+  {!item.archived && (
+    <button onClick={() => handleEdit(item)}>
+      Edit
+    </button>
+  )}
+
+  <button onClick={() => toggleArchive(item.id)}>
+    {item.archived ? 'Restore' : 'Archive'}
+  </button>
+</td>        </tr>
                 );
               })
             )}
