@@ -1611,3 +1611,28 @@ body::before {
     gap: 12px;
   }
 }
+
+.logout-btn {
+  padding: 9px 16px;
+  margin-left: 12px;
+  border: 1px solid rgba(255, 105, 135, 0.35);
+  border-radius: 10px;
+  background: rgba(255, 105, 135, 0.08);
+  color: #e87991;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+
+.logout-btn:hover {
+  background: #e87991;
+  color: #ffffff;
+  border-color: #e87991;
+  box-shadow: 0 4px 12px rgba(232, 121, 145, 0.25);
+  transform: translateY(-1px);
+}
+
+.logout-btn:active {
+  transform: scale(0.97);
+}

@@ -9,6 +9,7 @@ import Locations from './Locations';
 import StockManagement from './StockManagement';
 import StockHistory from './StockHistory';
 import LowStockAlerts from './LowStockAlerts';
+import Login from './Login';
 function App() {
   const [categories, setCategories] = useState([]);
   const [activePage, setActivePage] = useState('Dashboard');
@@ -16,7 +17,25 @@ function App() {
  const [lowStockCount, setLowStockCount] = useState(3);
   const [items, setItems] = useState([]);
   const [locations, setLocations] = useState([]);
- const menuItems =
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+const handleLogin = ({ email, password }) => {
+  const normalizedEmail = email.trim().toLowerCase();
+
+  if (!password) return;
+
+  if (normalizedEmail === 'manager@inventorypro.com') {
+    setUserRole('Manager');
+    setActivePage('Dashboard');
+    setIsLoggedIn(true);
+  } else if (normalizedEmail === 'staff@inventorypro.com') {
+    setUserRole('Staff');
+    setActivePage('Dashboard');
+    setIsLoggedIn(true);
+  } else {
+    alert('Invalid demo email. Please try again.');
+  }
+};
+  const menuItems =
   userRole === 'Manager'
     ? [
         { icon: '⌂', label: 'Dashboard' },
@@ -38,9 +57,17 @@ function App() {
     { label: 'Low Stock Items', value: '--', icon: '⚠', color: 'blue' },
     { label: 'Total Stock Value', value: '--', icon: '₹', color: 'mint' },
   ];
+if (!isLoggedIn) {
+  return <Login onLogin={handleLogin} />;
+}
 
-  return (
-    <div className="app">
+if (!isLoggedIn) {
+  return <Login onLogin={handleLogin} />;
+}
+
+return (
+  <div className="app">
+    
 
       {/* SIDEBAR */}
       <aside className="sidebar">
@@ -130,6 +157,17 @@ function App() {
   </button>
 
   <div className="top-profile">A</div>
+  <button
+  type="button"
+  className="logout-btn"
+  onClick={() => {
+    setIsLoggedIn(false);
+    setActivePage('Dashboard');
+    setUserRole('Manager');
+  }}
+>
+  Logout
+</button>
 </div>
 
         </header>
