@@ -363,3 +363,25 @@
     transform: translateX(0);
   }
 }
+.stock-submit-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.stock-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: stockSpin 0.7s linear infinite;
+  vertical-align: middle;
+}
+
+@keyframes stockSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}

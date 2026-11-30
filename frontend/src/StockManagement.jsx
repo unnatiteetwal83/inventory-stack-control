@@ -10,6 +10,8 @@ const [toast, setToast] = useState({
   message: '',
   type: '',
 });  
+const [isSubmitting, setIsSubmitting] = useState(false);
+const [isImporting, setIsImporting] = useState(false);
 const [form, setForm] = useState({
     item: '',
     quantity: '',
@@ -32,23 +34,28 @@ const showToast = (message, type = 'success') => {
   }, 3000);
 };
   const handleSubmit = (e) => {
-    e.preventDefault();
+  e.preventDefault();
 
-    if (!form.item.trim() || Number(form.quantity) <= 0 || !form.location.trim()) {
-      showToast('Please enter valid item, quantity and location.', 'error');
-      return;
-    }
+  if (isSubmitting) return;
 
-    if (activeTab === 'Transfer' && !form.destination.trim()) {
-      showToast('Please enter destination location.', 'error');
-      return;
-    }
+  if (!form.item.trim() || Number(form.quantity) <= 0 || !form.location.trim()) {
+    showToast('Please enter valid item, quantity and location.', 'error');
+    return;
+  }
 
-    if (activeTab === 'Adjustment' && !form.reason.trim()) {
-      showToast('Please enter an adjustment reason.', 'error');
-      return;
-    }
+  if (activeTab === 'Transfer' && !form.destination.trim()) {
+    showToast('Please enter destination location.', 'error');
+    return;
+  }
 
+  if (activeTab === 'Adjustment' && !form.reason.trim()) {
+    showToast('Please enter an adjustment reason.', 'error');
+    return;
+  }
+
+  setIsSubmitting(true);
+
+  setTimeout(() => {
     const newMovement = {
       id: Date.now(),
       item: form.item.trim(),
@@ -57,11 +64,14 @@ const showToast = (message, type = 'success') => {
       location: form.location.trim(),
       destination: form.destination.trim(),
       reason: form.reason.trim(),
+      notes: form.notes.trim(),
       date: new Date().toLocaleString(),
     };
 
     setMovements((prev) => [newMovement, ...prev]);
-   showToast(`${activeTab} recorded successfully!`, 'success');
+
+    showToast(`${activeTab} recorded successfully!`, 'success');
+
     setForm({
       item: '',
       quantity: '',
@@ -71,8 +81,9 @@ const showToast = (message, type = 'success') => {
       notes: '',
     });
 
-    
-  };
+    setIsSubmitting(false);
+  }, 1000);
+};
  const parseCSVLine = (line) => {
   const values = [];
   let currentValue = '';
@@ -106,9 +117,10 @@ const handleReceiptCSVImport = (e) => {
   if (!file.name.toLowerCase().endsWith('.csv')) {
     showToast('Please select a CSV file.', 'error');
     e.target.value = '';
+    setIsImporting(false);
     return;
   }
-
+  setIsImporting(true);
   const reader = new FileReader();
 
   reader.onload = (event) => {
@@ -118,6 +130,7 @@ const handleReceiptCSVImport = (e) => {
     if (lines.length < 2) {
       showToast('CSV file is empty or has no data rows.', 'error');
       e.target.value = '';
+      setIsImporting(false);
       return;
     }
 
@@ -133,6 +146,7 @@ const handleReceiptCSVImport = (e) => {
     if (missingHeaders.length > 0) {
     showToast(`Missing columns: ${missingHeaders.join(', ')}`, 'error');
       e.target.value = '';
+      setIsImporting(false);
       return;
     }
 
@@ -201,8 +215,13 @@ if (validMovements.length > 0 && errors.length === 0) {
   showToast('No valid rows found in CSV.', 'error');
 }
     e.target.value = '';
+    setIsImporting(false);
   };
-
+reader.onerror = () => {
+  setIsImporting(false);
+  showToast('Unable to read CSV file. Please try again.', 'error');
+  e.target.value = '';
+};
   reader.readAsText(file);
 };
   return (
@@ -217,17 +236,17 @@ if (validMovements.length > 0 && errors.length === 0) {
     <h2>Stock Management</h2>
     <p>Record and manage inventory stock movements.</p>
   </div>
+<label className="stock-import-btn">
+  {isImporting ? 'Importing CSV...' : 'Import Receipts CSV'}
 
-  <label className="stock-import-btn">
-    Import Receipts CSV
-    <input
-      type="file"
-      accept=".csv"
-      
-      onChange={handleReceiptCSVImport}
-      hidden
-    />
-  </label>
+  <input
+    type="file"
+    accept=".csv"
+    onChange={handleReceiptCSVImport}
+    disabled={isImporting}
+    hidden
+  />
+</label>
 </div>
 {receiptImportReport && (
   <div className="receipt-import-report">
@@ -360,9 +379,20 @@ if (validMovements.length > 0 && errors.length === 0) {
             </div>
           </div>
 
-          <button type="submit" className="stock-submit-btn">
-            Record {activeTab}
-          </button>
+        <button
+  type="submit"
+  className="stock-submit-btn"
+  disabled={isSubmitting}
+>
+  {isSubmitting ? (
+    <>
+      <span className="stock-spinner"></span>
+      Recording...
+    </>
+  ) : (
+    `Record ${activeTab}`
+  )}
+</button>
         </form>
       </div>
 
