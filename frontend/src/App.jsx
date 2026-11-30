@@ -1,7 +1,9 @@
+
 import { useState } from 'react';
 import './App.css';
 
 function App() {
+  
   const [activePage, setActivePage] = useState('Dashboard');
   const menuItems = [
     { icon: '⌂', label: 'Dashboard' },
