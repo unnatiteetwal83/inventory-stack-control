@@ -124,7 +124,22 @@ function App() {
         </header>
 
         
-{activePage === 'Dashboard' ? (
+{userRole === 'Staff' &&
+['Inventory', 'Categories', 'Locations'].includes(activePage) ? (
+  <section className="dashboard-panel">
+    <div className="panel-heading">
+      <div>
+        <h2>Access Restricted</h2>
+        <p>You don't have permission to access this page.</p>
+      </div>
+    </div>
+    <div className="stock-empty">
+      <div className="stock-empty-icon">🔒</div>
+      <h3>Manager Access Required</h3>
+      <p>Please contact your manager for access.</p>
+    </div>
+  </section>
+) : activePage === 'Dashboard' ? (
   userRole === 'Manager' ? (
     <ManagerDashboard />
   ) : (
