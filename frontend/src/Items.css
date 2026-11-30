@@ -154,3 +154,97 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Inventory Search, Filters and Pagination */
+
+.items-filters {
+  display: grid;
+  grid-template-columns: minmax(200px, 2fr) repeat(3, minmax(130px, 1fr)) auto;
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.items-filters input,
+.items-filters select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  background: #100f14;
+  border: 1px solid #39333f;
+  border-radius: 8px;
+  color: #f4f1f5;
+  outline: none;
+  font-size: 12px;
+}
+
+.items-filters input:focus,
+.items-filters select:focus {
+  border-color: #d99bb8;
+}
+
+.items-filters input::placeholder {
+  color: #817987;
+}
+
+.item-low-stock,
+.item-healthy-stock {
+  display: inline-block;
+  padding: 5px 10px;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.item-low-stock {
+  color: #f0a1a1;
+  background: #40252c;
+}
+
+.item-healthy-stock {
+  color: #8bd9b2;
+  background: #18372c;
+}
+
+.items-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  margin-top: 18px;
+  color: #aaa2b0;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+
+.items-pagination > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.items-pagination button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+@media (max-width: 1000px) {
+  .items-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .items-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .items-pagination {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .items-pagination > div {
+    flex-wrap: wrap;
+  }
+}

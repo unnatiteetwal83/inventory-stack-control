@@ -8,6 +8,14 @@ function Items() {
   const [editingId, setEditingId] = useState(null);
   const [showArchived, setShowArchived] = useState(false);
 
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [stockFilter, setStockFilter] = useState('All');
+  const [sortBy, setSortBy] = useState('name');
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const itemsPerPage = 5;
+
   const emptyForm = {
     sku: '',
     name: '',
@@ -23,6 +31,49 @@ function Items() {
     showArchived ? item.archived : !item.archived
   );
 
+  const categories = [
+    ...new Set(items.filter((item) => !item.archived).map((item) => item.category)),
+  ];
+
+  const filteredItems = visibleItems.filter((item) => {
+    const matchesSearch =
+      item.name.toLowerCase().includes(search.toLowerCase()) ||
+      item.sku.toLowerCase().includes(search.toLowerCase());
+
+    const matchesCategory =
+      categoryFilter === 'All' || item.category === categoryFilter;
+
+    const isLowStock =
+      Number(item.onHand ?? 0) <= Number(item.reorderLevel);
+
+    const matchesStock =
+      stockFilter === 'All' ||
+      (stockFilter === 'Low Stock' && isLowStock) ||
+      (stockFilter === 'Healthy Stock' && !isLowStock);
+
+    return matchesSearch && matchesCategory && matchesStock;
+  });
+
+  const sortedItems = [...filteredItems].sort((a, b) => {
+    if (sortBy === 'name') {
+      return a.name.localeCompare(b.name);
+    }
+
+    if (sortBy === 'reorderLevel') {
+      return Number(b.reorderLevel) - Number(a.reorderLevel);
+    }
+
+    return 0;
+  });
+
+  const totalPages = Math.ceil(sortedItems.length / itemsPerPage);
+  const startIndex = (currentPage - 1) * itemsPerPage;
+
+  const paginatedItems = sortedItems.slice(
+    startIndex,
+    startIndex + itemsPerPage
+  );
+
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
@@ -30,16 +81,32 @@ function Items() {
   const handleSubmit = (e) => {
     e.preventDefault();
 
+    const duplicateSku = items.some(
+      (item) =>
+        item.sku.toLowerCase() === form.sku.trim().toLowerCase() &&
+        item.id !== editingId
+    );
+
+    if (duplicateSku) {
+      alert('SKU already exists. Please use a unique SKU.');
+      return;
+    }
+
     if (editingId !== null) {
-      setItems(items.map((item) =>
-        item.id === editingId ? { ...item, ...form } : item
-      ));
+      setItems((prev) =>
+        prev.map((item) =>
+          item.id === editingId
+            ? { ...item, ...form }
+            : item
+        )
+      );
     } else {
-      setItems([
-        ...items,
+      setItems((prev) => [
+        ...prev,
         {
           ...form,
           id: Date.now(),
+          onHand: 0,
           archived: false,
         },
       ]);
@@ -48,6 +115,7 @@ function Items() {
     setForm(emptyForm);
     setEditingId(null);
     setShowForm(false);
+    setCurrentPage(1);
   };
 
   const handleEdit = (item) => {
@@ -59,22 +127,34 @@ function Items() {
       reorderLevel: item.reorderLevel,
       category: item.category,
     });
+
     setEditingId(item.id);
     setShowForm(true);
   };
 
   const toggleArchive = (id) => {
-    setItems(items.map((item) =>
-      item.id === id
-        ? { ...item, archived: !item.archived }
-        : item
-    ));
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? { ...item, archived: !item.archived }
+          : item
+      )
+    );
+    setCurrentPage(1);
   };
 
   const closeForm = () => {
     setShowForm(false);
     setEditingId(null);
     setForm(emptyForm);
+  };
+
+  const resetFilters = () => {
+    setSearch('');
+    setCategoryFilter('All');
+    setStockFilter('All');
+    setSortBy('name');
+    setCurrentPage(1);
   };
 
   return (
@@ -93,17 +173,7 @@ function Items() {
         </button>
       </div>
 
-      <div className="items-toolbar">
-        <h3>{showArchived ? 'Archived Items' : 'Active Items'}</h3>
-
-        <button
-          className="items-secondary-btn"
-          onClick={() => setShowArchived(!showArchived)}
-        >
-          {showArchived ? 'View Active Items' : 'View Archived Items'}
-        </button>
-      </div>
-
+      
       {showForm && (
         <form className="item-form" onSubmit={handleSubmit}>
           <h3>{editingId !== null ? 'Edit Item' : 'Create New Item'}</h3>
@@ -175,6 +245,77 @@ function Items() {
         </form>
       )}
 
+      <div className="items-toolbar">
+        <h3>{showArchived ? 'Archived Items' : 'Active Items'}</h3>
+
+        <button
+          className="items-secondary-btn"
+          onClick={() => {
+            setShowArchived(!showArchived);
+            setCurrentPage(1);
+          }}
+        >
+          {showArchived ? 'View Active Items' : 'View Archived Items'}
+        </button>
+      </div>
+
+      <div className="items-filters">
+        <input
+          type="text"
+          placeholder="Search by item name or SKU..."
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setCurrentPage(1);
+          }}
+        />
+
+        <select
+          value={categoryFilter}
+          onChange={(e) => {
+            setCategoryFilter(e.target.value);
+            setCurrentPage(1);
+          }}
+        >
+          <option value="All">All Categories</option>
+          {categories.map((category) => (
+            <option key={category} value={category}>
+              {category}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={stockFilter}
+          onChange={(e) => {
+            setStockFilter(e.target.value);
+            setCurrentPage(1);
+          }}
+        >
+          <option value="All">All Stock</option>
+          <option value="Low Stock">Low Stock</option>
+          <option value="Healthy Stock">Healthy Stock</option>
+        </select>
+
+        <select
+          value={sortBy}
+          onChange={(e) => {
+            setSortBy(e.target.value);
+            setCurrentPage(1);
+          }}
+        >
+          <option value="name">Sort by Name</option>
+          <option value="reorderLevel">Sort by Reorder Level</option>
+        </select>
+
+        <button
+          className="items-secondary-btn"
+          onClick={resetFilters}
+        >
+          Reset
+        </button>
+      </div>
+
       <div className="items-table-wrapper">
         <table className="items-table">
           <thead>
@@ -184,44 +325,82 @@ function Items() {
               <th>CATEGORY</th>
               <th>UNIT</th>
               <th>REORDER LEVEL</th>
+              <th>STOCK STATUS</th>
               <th>ACTIONS</th>
             </tr>
           </thead>
 
           <tbody>
-            {visibleItems.length === 0 ? (
+            {paginatedItems.length === 0 ? (
               <tr>
-                <td colSpan="6" className="items-empty">
-                  No items found. Add your first inventory item.
+                <td colSpan="7" className="items-empty">
+                  No items found. Try changing your filters.
                 </td>
               </tr>
             ) : (
-              visibleItems.map((item) => (
-                <tr key={item.id}>
-                  <td>{item.sku}</td>
-                  <td>
-                    <strong>{item.name}</strong>
-                    <small>{item.description}</small>
-                  </td>
-                  <td>{item.category}</td>
-                  <td>{item.unit}</td>
-                  <td>{item.reorderLevel}</td>
-                  <td>
-                    {!showArchived && (
-                      <button onClick={() => handleEdit(item)}>
-                        Edit
-                      </button>
-                    )}
+              paginatedItems.map((item) => {
+                const lowStock =
+                  Number(item.onHand ?? 0) <= Number(item.reorderLevel);
 
-                    <button onClick={() => toggleArchive(item.id)}>
-                      {showArchived ? 'Restore' : 'Archive'}
-                    </button>
-                  </td>
-                </tr>
-              ))
+                return (
+                  <tr key={item.id}>
+                    <td>{item.sku}</td>
+                    <td>
+                      <strong>{item.name}</strong>
+                      <small>{item.description}</small>
+                    </td>
+                    <td>{item.category}</td>
+                    <td>{item.unit}</td>
+                    <td>{item.reorderLevel}</td>
+                    <td>
+                      <span className={lowStock ? 'item-low-stock' : 'item-healthy-stock'}>
+                        {lowStock ? 'Low Stock' : 'Healthy'}
+                      </span>
+                    </td>
+                    <td>
+                      {!showArchived && (
+                        <button onClick={() => handleEdit(item)}>
+                          Edit
+                        </button>
+                      )}
+
+                      <button onClick={() => toggleArchive(item.id)}>
+                        {showArchived ? 'Restore' : 'Archive'}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
+      </div>
+
+      <div className="items-pagination">
+        <span>
+          Showing {sortedItems.length === 0 ? 0 : startIndex + 1}–
+          {Math.min(startIndex + itemsPerPage, sortedItems.length)} of {sortedItems.length} items
+        </span>
+
+        <div>
+          <button
+            className="items-secondary-btn"
+            disabled={currentPage <= 1}
+            onClick={() => setCurrentPage((page) => page - 1)}
+          >
+            Previous
+          </button>
+
+          <span>Page {currentPage} of {Math.max(totalPages, 1)}</span>
+
+          <button
+            className="items-secondary-btn"
+            disabled={currentPage >= totalPages}
+            onClick={() => setCurrentPage((page) => page + 1)}
+          >
+            Next
+          </button>
+        </div>
       </div>
     </div>
   );
