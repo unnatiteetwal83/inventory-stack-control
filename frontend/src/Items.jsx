@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import './Items.css';
 
-function Items({ items, setItems,locations }) {
+function Items({ items, setItems,locations,categories }) {
   
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -33,10 +33,9 @@ const [importReport, setImportReport] = useState(null);
   if (archiveFilter === 'Archived') return item.archived;
   return true;
 });
-  const categories = [
-    ...new Set(items.filter((item) => !item.archived).map((item) => item.category)),
-  ];
-
+  const activeCategories = (categories || []).filter(
+  (category) => !category.archived
+);
   const filteredItems = visibleItems.filter((item) => {
     const matchesSearch =
       item.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -434,13 +433,20 @@ const handleExportCSV = () => {
               required
             />
 
-            <input
-              name="category"
-              placeholder="Category"
-              value={form.category}
-              onChange={handleChange}
-              required
-            />
+          <select
+  name="category"
+  value={form.category}
+  onChange={handleChange}
+  required
+>
+  <option value="">Select Category</option>
+
+  {activeCategories.map((category) => (
+    <option key={category.id} value={category.name}>
+      {category.name}
+    </option>
+  ))}
+</select>  
           </div>
 
           <div className="item-form-actions">
@@ -500,12 +506,12 @@ const handleExportCSV = () => {
             setCurrentPage(1);
           }}
         >
-          <option value="All">All Categories</option>
-          {categories.map((category) => (
-            <option key={category} value={category}>
-              {category}
-            </option>
-          ))}
+         <option value="All">All Categories</option>
+{activeCategories.map((category) => (
+  <option key={category.id} value={category.name}>
+    {category.name}
+  </option>
+))}
         </select>
 <select
   value={locationFilter}

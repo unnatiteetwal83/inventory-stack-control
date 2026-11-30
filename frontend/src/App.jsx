@@ -10,7 +10,7 @@ import StockManagement from './StockManagement';
 import StockHistory from './StockHistory';
 import LowStockAlerts from './LowStockAlerts';
 function App() {
-  
+  const [categories, setCategories] = useState([]);
   const [activePage, setActivePage] = useState('Dashboard');
   const [userRole, setUserRole] = useState('Manager');
  const [lowStockCount, setLowStockCount] = useState(3);
@@ -157,11 +157,17 @@ function App() {
     <StaffDashboard />
   )
 ) : activePage === 'Inventory' ? (
-  <Items items={items} setItems={setItems} locations={
-    locations}
-   />
+ <Items
+  items={items}
+  setItems={setItems}
+  locations={locations}
+  categories={categories}
+/>
 ) : activePage === 'Categories' ? (
-  <Categories />
+  <Categories
+  categories={categories}
+  setCategories={setCategories}
+/>
 ) : activePage === 'Locations' ? (
   <Locations locations={locations} setLocations={setLocations} />
 ) : activePage === 'Stock Management' ? (

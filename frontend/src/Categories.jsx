@@ -2,8 +2,7 @@
 import { useState } from 'react';
 import './Categories.css';
 
-function Categories() {
-  const [categories, setCategories] = useState([]);
+function Categories({ categories, setCategories }) {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [showArchived, setShowArchived] = useState(false);
