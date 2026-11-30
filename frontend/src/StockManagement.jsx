@@ -6,7 +6,11 @@ function StockManagement() {
   const [activeTab, setActiveTab] = useState('Receipt');
   const [movements, setMovements] = useState([]);
 const [receiptImportReport, setReceiptImportReport] = useState(null);
-  const [form, setForm] = useState({
+const [toast, setToast] = useState({
+  message: '',
+  type: '',
+});  
+const [form, setForm] = useState({
     item: '',
     quantity: '',
     location: '',
@@ -20,22 +24,28 @@ const [receiptImportReport, setReceiptImportReport] = useState(null);
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
+const showToast = (message, type = 'success') => {
+  setToast({ message, type });
 
+  setTimeout(() => {
+    setToast({ message: '', type: '' });
+  }, 3000);
+};
   const handleSubmit = (e) => {
     e.preventDefault();
 
     if (!form.item.trim() || Number(form.quantity) <= 0 || !form.location.trim()) {
-      alert('Please enter valid item, quantity and location.');
+      showToast('Please enter valid item, quantity and location.', 'error');
       return;
     }
 
     if (activeTab === 'Transfer' && !form.destination.trim()) {
-      alert('Please enter destination location.');
+      showToast('Please enter destination location.', 'error');
       return;
     }
 
     if (activeTab === 'Adjustment' && !form.reason.trim()) {
-      alert('Please enter an adjustment reason.');
+      showToast('Please enter an adjustment reason.', 'error');
       return;
     }
 
@@ -51,7 +61,7 @@ const [receiptImportReport, setReceiptImportReport] = useState(null);
     };
 
     setMovements((prev) => [newMovement, ...prev]);
-
+   showToast(`${activeTab} recorded successfully!`, 'success');
     setForm({
       item: '',
       quantity: '',
@@ -61,7 +71,7 @@ const [receiptImportReport, setReceiptImportReport] = useState(null);
       notes: '',
     });
 
-    alert(`${activeTab} recorded successfully!`);
+    
   };
  const parseCSVLine = (line) => {
   const values = [];
@@ -94,7 +104,7 @@ const handleReceiptCSVImport = (e) => {
   if (!file) return;
 
   if (!file.name.toLowerCase().endsWith('.csv')) {
-    alert('Please select a CSV file.');
+    showToast('Please select a CSV file.', 'error');
     e.target.value = '';
     return;
   }
@@ -106,7 +116,7 @@ const handleReceiptCSVImport = (e) => {
     const lines = text.trim().split(/\r?\n/);
 
     if (lines.length < 2) {
-      alert('CSV file is empty or has no data rows.');
+      showToast('CSV file is empty or has no data rows.', 'error');
       e.target.value = '';
       return;
     }
@@ -121,7 +131,7 @@ const handleReceiptCSVImport = (e) => {
     );
 
     if (missingHeaders.length > 0) {
-      alert(`Missing columns: ${missingHeaders.join(', ')}`);
+    showToast(`Missing columns: ${missingHeaders.join(', ')}`, 'error');
       e.target.value = '';
       return;
     }
@@ -183,7 +193,13 @@ const handleReceiptCSVImport = (e) => {
       failed: errors.length,
       errors,
     });
-
+if (validMovements.length > 0 && errors.length === 0) {
+  showToast('CSV receipts imported successfully!', 'success');
+} else if (validMovements.length > 0 && errors.length > 0) {
+  showToast('CSV imported with some failed rows.', 'error');
+} else {
+  showToast('No valid rows found in CSV.', 'error');
+}
     e.target.value = '';
   };
 
@@ -191,6 +207,11 @@ const handleReceiptCSVImport = (e) => {
 };
   return (
     <div className="stock-management-page">
+        {toast.message && (
+  <div className={`stock-toast ${toast.type}`}>
+    {toast.message}
+  </div>
+)}
       <div className="stock-management-header">
   <div>
     <h2>Stock Management</h2>
@@ -261,7 +282,7 @@ const handleReceiptCSVImport = (e) => {
           Enter the details below to record a stock {activeTab.toLowerCase()}.
         </p>
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <div className="stock-form-grid">
             <div className="stock-field">
               <label>Item Name / SKU</label>

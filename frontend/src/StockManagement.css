@@ -328,3 +328,38 @@
   color: #f0a1a1;
   font-size: 12px;
 }
+.stock-toast {
+  position: fixed;
+  top: 85px;
+  right: 25px;
+  z-index: 9999;
+  padding: 14px 22px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  animation: toastSlideIn 0.3s ease;
+}
+
+.stock-toast.success {
+  background: #18372c;
+  color: #8bd9b2;
+  border: 1px solid #367b5a;
+}
+
+.stock-toast.error {
+  background: #40252c;
+  color: #f0a1a1;
+  border: 1px solid #8b4653;
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
