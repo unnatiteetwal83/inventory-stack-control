@@ -2376,6 +2376,193 @@ app.post(
 });
 
  
+// Staff Dashboard summary API
+app.get(
+    "/api/staff/dashboard",
+    authenticateToken,
+    authorizeRole("staff"),
+    async (req, res) => {
+        try {
+            // Get only locations assigned to the logged-in staff member
+            const locations = await pool.query(
+                `SELECT l.id, l.name
+                 FROM locations l
+                 INNER JOIN user_locations ul
+                    ON ul.location_id = l.id
+                 WHERE ul.user_id = $1
+                 ORDER BY l.name ASC`,
+                [req.user.id]
+            );
+
+            // Calculate stock only for the staff member's assigned locations
+            const inventory = await pool.query(
+                `WITH assigned_locations AS (
+                    SELECT location_id
+                    FROM user_locations
+                    WHERE user_id = $1
+                ),
+                item_stock AS (
+                    SELECT
+                        i.id AS item_id,
+                        i.name,
+                        i.sku,
+                        i.reorder_level,
+                        COALESCE(SUM(
+                            CASE
+                                WHEN sm.movement_type = 'receipt'
+                                    AND sm.location_id = al.location_id
+                                    THEN sm.quantity
+
+                                WHEN sm.movement_type = 'issue'
+                                    AND sm.location_id = al.location_id
+                                    THEN -sm.quantity
+
+                                WHEN sm.movement_type = 'transfer'
+                                    AND sm.source_location_id = al.location_id
+                                    THEN -sm.quantity
+
+                                WHEN sm.movement_type = 'transfer'
+                                    AND sm.destination_location_id = al.location_id
+                                    THEN sm.quantity
+
+                                WHEN sm.movement_type = 'adjustment'
+                                    AND sm.location_id = al.location_id
+                                    AND sm.adjustment_direction = 'increase'
+                                    THEN sm.quantity
+
+                                WHEN sm.movement_type = 'adjustment'
+                                    AND sm.location_id = al.location_id
+                                    AND sm.adjustment_direction = 'decrease'
+                                    THEN -sm.quantity
+
+                                ELSE 0
+                            END
+                        ), 0) AS current_stock
+                    FROM items i
+                    CROSS JOIN assigned_locations al
+                    LEFT JOIN stock_movements sm
+                        ON sm.item_id = i.id
+                        AND (
+                            sm.location_id = al.location_id
+                            OR sm.source_location_id = al.location_id
+                            OR sm.destination_location_id = al.location_id
+                        )
+                    WHERE i.is_archived = FALSE
+                    GROUP BY
+                        i.id,
+                        i.name,
+                        i.sku,
+                        i.reorder_level
+                    HAVING COUNT(sm.id) > 0
+                )
+                SELECT
+                    COUNT(*) AS tracked_items,
+                    COUNT(*) FILTER (
+                        WHERE current_stock <= reorder_level
+                    ) AS low_stock_items,
+                    COALESCE(SUM(current_stock), 0) AS total_stock
+                FROM item_stock`,
+                [req.user.id]
+            );
+
+            // Get today's movements only from assigned locations
+            const movementsToday = await pool.query(
+                `SELECT COUNT(*) AS movements_today
+                 FROM stock_movements sm
+                 WHERE sm.created_at::date = CURRENT_DATE
+                 AND (
+                    sm.location_id IN (
+                        SELECT location_id
+                        FROM user_locations
+                        WHERE user_id = $1
+                    )
+                    OR sm.source_location_id IN (
+                        SELECT location_id
+                        FROM user_locations
+                        WHERE user_id = $1
+                    )
+                    OR sm.destination_location_id IN (
+                        SELECT location_id
+                        FROM user_locations
+                        WHERE user_id = $1
+                    )
+                 )`,
+                [req.user.id]
+            );
+
+            // Get recent movements from assigned locations
+            const recentMovements = await pool.query(
+                `SELECT
+                    sm.id,
+                    sm.item_id,
+                    i.name AS item_name,
+                    sm.movement_type,
+                    sm.quantity,
+                    sm.reason,
+                    sm.created_at,
+                    l.name AS location_name
+                 FROM stock_movements sm
+                 INNER JOIN items i ON i.id = sm.item_id
+                 LEFT JOIN locations l
+                    ON l.id = COALESCE(
+                        sm.location_id,
+                        sm.source_location_id,
+                        sm.destination_location_id
+                    )
+                 WHERE (
+                    sm.location_id IN (
+                        SELECT location_id
+                        FROM user_locations
+                        WHERE user_id = $1
+                    )
+                    OR sm.source_location_id IN (
+                        SELECT location_id
+                        FROM user_locations
+                        WHERE user_id = $1
+                    )
+                    OR sm.destination_location_id IN (
+                        SELECT location_id
+                        FROM user_locations
+                        WHERE user_id = $1
+                    )
+                 )
+                 ORDER BY sm.created_at DESC
+                 LIMIT 5`,
+                [req.user.id]
+            );
+
+            return res.json({
+                success: true,
+                summary: {
+                    assigned_locations: locations.rows.length,
+                    tracked_items: Number(
+                        inventory.rows[0].tracked_items
+                    ),
+                    low_stock_items: Number(
+                        inventory.rows[0].low_stock_items
+                    ),
+                    total_stock: Number(
+                        inventory.rows[0].total_stock
+                    ),
+                    movements_today: Number(
+                        movementsToday.rows[0].movements_today
+                    )
+                },
+                locations: locations.rows,
+                recent_movements: recentMovements.rows
+            });
+
+        } catch (error) {
+            console.error("Staff dashboard error:", error.message);
+
+            return res.status(500).json({
+                success: false,
+                message: "Failed to fetch staff dashboard data"
+            });
+        }
+    }
+);
+
 // Get warehouse locations based on user role
 app.get("/api/locations", authenticateToken, async (req, res) => {
     try {
