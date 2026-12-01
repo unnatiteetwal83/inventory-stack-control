@@ -1918,3 +1918,142 @@ body::before {
     grid-template-columns: 1fr;
   }
 }
+
+/* Fix white dropdowns - Dark Theme */
+select {
+  background-color: #1b1920 !important;
+  color: #f5edf7 !important;
+  border: 1px solid #39323f !important;
+  color-scheme: dark;
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+
+/* Dropdown options */
+select option {
+  background-color: #1b1920 !important;
+  color: #f5edf7 !important;
+}
+
+/* Dropdown focus */
+select:focus {
+  outline: none;
+  border-color: #d98bbd !important;
+  box-shadow: 0 0 0 2px rgba(217, 139, 189, 0.15);
+}
+
+/* Subtle Light Blue Shade for Input Boxes */
+input,
+select,
+textarea {
+  background-color: #202b3a !important;
+  color: #eaf3ff !important;
+  border: 1px solid #465a73 !important;
+  border-radius: 6px;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #9baec4 !important;
+}
+
+select option {
+  background-color: #202b3a;
+  color: #eaf3ff;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: #83b9e8 !important;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(131, 185, 232, 0.15);
+}
+
+/* Glossy Pink-Purple-Blue Top Navigation */
+.topbar,
+.top-bar,
+.top-nav,
+.navbar {
+  background: linear-gradient(
+    110deg,
+    #24172b 0%,
+    #38213f 35%,
+    #292b50 70%,
+    #20364a 100%
+  ) !important;
+
+  border-bottom: 1px solid rgba(238, 166, 218, 0.35);
+  box-shadow:
+    0 3px 18px rgba(190, 120, 220, 0.12),
+    inset 0 1px 0 rgba(255, 210, 240, 0.12);
+  backdrop-filter: blur(12px);
+}
+
+/* Subtle glossy shine */
+.topbar::before,
+.top-bar::before,
+.top-nav::before,
+.navbar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    rgba(255, 190, 225, 0.07),
+    rgba(170, 150, 255, 0.06),
+    rgba(120, 190, 255, 0.07)
+  );
+  pointer-events: none;
+}
+/* Full-width glossy main navigation */
+.app {
+  width: 100%;
+  max-width: none;
+}
+
+.
+/* Pink-Purple Glossy Navigation */
+.main-navigation {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+  margin: 0;
+  border-radius: 0;
+  position: relative;
+
+  background: linear-gradient(
+    110deg,
+    #4a2545 0%,
+    #67365f 45%,
+    #49305f 100%
+  );
+
+  border-bottom: 1px solid rgba(255, 190, 225, 0.25);
+
+  box-shadow:
+    0 3px 18px rgba(190, 110, 180, 0.16),
+    inset 0 1px 0 rgba(255, 220, 240, 0.12);
+}
+
+/* Dashboard heading bar - full screen width */
+.main-content > .topbar {
+  width: calc(100% + 76px) !important;
+  margin-left: -38px !important;
+  margin-right: -38px !important;
+  box-sizing: border-box;
+}
+
+
+/* Logout button spacing */
+.main-content > .topbar {
+  padding-right: 18px !important;
+}
+
+.topbar-actions {
+  margin-right: 12px;
+}
+
+.logout-btn {
+  margin-right: 0;
+}
