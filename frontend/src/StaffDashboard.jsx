@@ -1,25 +1,30 @@
 
-function StaffDashboard() {
+
+function StaffDashboard({ onNavigate }) {
   const staffFeatures = [
     {
       title: 'Receive Stock',
       description: 'Record incoming stock at your assigned locations.',
       icon: '↓',
+      page: 'Stock Management',
     },
     {
       title: 'Issue Stock',
       description: 'Record stock issued from your assigned locations.',
       icon: '↑',
+      page: 'Stock Management',
     },
     {
       title: 'Transfer Stock',
       description: 'Move stock between permitted locations.',
       icon: '⇄',
+      page: 'Stock Management',
     },
     {
       title: 'Stock History',
       description: 'View your inventory movement history.',
       icon: '◷',
+      page: 'Stock History',
     },
   ];
 
@@ -35,13 +40,18 @@ function StaffDashboard() {
 
       <div className="stats">
         {staffFeatures.map((feature) => (
-          <div className="stat-card purple" key={feature.title}>
+          <button
+            type="button"
+            className="stat-card purple staff-feature-button"
+            key={feature.title}
+            onClick={() => onNavigate(feature.page)}
+          >
             <div className="stat-top">
               <span className="stat-icon">{feature.icon}</span>
             </div>
             <h3>{feature.title}</h3>
             <p className="stat-note">{feature.description}</p>
-          </div>
+          </button>
         ))}
       </div>
     </section>

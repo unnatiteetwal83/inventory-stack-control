@@ -68,49 +68,46 @@ if (!isLoggedIn) {
 return (
   <div className="app">
     
+{/* TOP NAVIGATION */}
+<nav className="main-navigation">
+  <div className="brand">
+    <span className="brand-icon">✦</span>
+    Inventory<span>Pro</span>
+  </div>
 
-      {/* SIDEBAR */}
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-icon">✦</span>
-          Inventory<span>Pro</span>
-        </div>
+  <div className="navigation-links">
+    {menuItems.map((item) => (
+      <button
+        key={item.label}
+        type="button"
+        onClick={() => setActivePage(item.label)}
+        className={
+          activePage === item.label
+            ? 'nav-link active'
+            : 'nav-link'
+        }
+      >
+        <span className="nav-icon">{item.icon}</span>
+        {item.label}
 
-        <p className="menu-heading">WORKSPACE</p>
+        {item.label === 'Low Stock Alerts' &&
+          lowStockCount > 0 && (
+            <span className="low-stock-nav-badge">
+              {lowStockCount}
+            </span>
+          )}
+      </button>
+    ))}
+  </div>
 
-        <nav className="sidebar-nav">
-  {menuItems.map((item) => (
-    <button
-      key={item.label}
-      type="button"
-      onClick={() => setActivePage(item.label)}
-      className={
-        activePage === item.label
-          ? 'nav-link active'
-          : 'nav-link'
-      }
-    >
-     <span className="nav-icon">{item.icon}</span>
-
-{item.label}
-
-{item.label === 'Low Stock Alerts' && lowStockCount > 0 && (
-  <span className="low-stock-nav-badge">
-    {lowStockCount}
-  </span>
-)}
-    </button>
-  ))}
+  <div className="navigation-user">
+    <div className="user-avatar">A</div>
+    <span>Administrator</span>
+  </div>
 </nav>
 
-        <div className="sidebar-bottom">
-          <div className="user-avatar">A</div>
-          <div>
-            <h4>Administrator</h4>
-            <p>Inventory Manager</p>
-          </div>
-        </div>
-      </aside>
+
+    
 
       {/* MAIN DASHBOARD */}
       <main className="main-content">
@@ -152,11 +149,8 @@ return (
     </button>
   </div>
 
-  <button className="notification-btn" aria-label="Notifications">
-    ♡
-  </button>
 
-  <div className="top-profile">A</div>
+  
   <button
   type="button"
   className="logout-btn"
@@ -192,7 +186,7 @@ return (
   userRole === 'Manager' ? (
     <ManagerDashboard />
   ) : (
-    <StaffDashboard />
+  <StaffDashboard onNavigate={setActivePage} />
   )
 ) : activePage === 'Inventory' ? (
  <Items
