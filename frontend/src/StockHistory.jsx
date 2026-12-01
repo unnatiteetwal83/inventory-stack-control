@@ -3,13 +3,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiRequest } from './api';
 import './StockHistory.css';
 
-function StockHistory() {
+function StockHistory({ userRole = 'Manager' }) {
+  const isManager = userRole === 'Manager';
+
   const [search, setSearch] = useState('');
   const [selectedType, setSelectedType] = useState('All');
 
   const [items, setItems] = useState([]);
   const [locations, setLocations] = useState([]);
-  const [selectedItem, setSelectedItem] = useState('all');
+  const [selectedItem, setSelectedItem] = useState('');
 
   const [movements, setMovements] = useState([]);
   const [itemTimeline, setItemTimeline] = useState([]);
@@ -18,41 +20,90 @@ function StockHistory() {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [error, setError] = useState('');
 
-  // Load real inventory items and locations
-  useEffect(() => {
-    const loadInitialData = async () => {
-      try {
-        setError('');
+ 
+  // LOAD ITEMS AND LOCATIONS INDEPENDENTLY
+  
 
-        const [itemsData, locationsData] = await Promise.all([
-          apiRequest('/items'),
-          apiRequest('/locations'),
-        ]);
+useEffect(() => {
+  let cancelled = false;
 
-        const loadedItems = itemsData.items || [];
+  const loadInitialData = async () => {
+    setLoadingItems(true);
+    setError('');
 
-        setItems(loadedItems);
-        setLocations(locationsData.locations || []);
+    try {
+      const itemsEndpoint = isManager
+        ? '/items'
+        : '/staff/items';
 
-        if (loadedItems.length > 0) {
-          setSelectedItem('all');
-        } else {
-          setSelectedItem('');
+      let loadedItems = [];
+
+      if (isManager) {
+        const firstPage = await apiRequest(
+          `${itemsEndpoint}?page=1&limit=100`
+        );
+
+        loadedItems = [...(firstPage.items || [])];
+
+        const totalPages = Number(firstPage.total_pages || 1);
+
+        for (let page = 2; page <= totalPages; page++) {
+          const pageData = await apiRequest(
+            `${itemsEndpoint}?page=${page}&limit=100`
+          );
+
+          loadedItems.push(...(pageData.items || []));
         }
-      } catch (err) {
-        console.error('Failed to load stock history data:', err);
-        setError(err.message || 'Failed to load inventory data.');
-      } finally {
-        setLoadingItems(false);
+      } else {
+        const itemsData = await apiRequest(itemsEndpoint);
+        loadedItems = itemsData.items || [];
       }
-    };
 
-    loadInitialData();
-  }, []);
+      if (cancelled) return;
 
-  // Load history for one item or all items
+      setItems(loadedItems);
+
+      setSelectedItem(
+        loadedItems.length > 0
+          ? String(loadedItems[0].id)
+          : ''
+      );
+    } catch (err) {
+      if (!cancelled) {
+        console.error('Failed to load items:', err);
+        setError(err.message || 'Failed to load items.');
+      }
+    }
+
+    // Locations ko items se independently load karo
+    try {
+      const locationsData = await apiRequest('/locations');
+
+      if (!cancelled) {
+        setLocations(locationsData.locations || []);
+      }
+    } catch (err) {
+      if (!cancelled) {
+        console.error('Failed to load locations:', err);
+        setLocations([]);
+      }
+    }
+
+    if (!cancelled) {
+      setLoadingItems(false);
+    }
+  };
+
+  loadInitialData();
+
+  return () => {
+    cancelled = true;
+  };
+}, [isManager]);
+
+  // LOAD MOVEMENTS AND MANAGER AUDIT TIMELINE SEPARATELY
   useEffect(() => {
-    if (!selectedItem || items.length === 0) {
+    if (!selectedItem) {
       setMovements([]);
       setItemTimeline([]);
       return;
@@ -65,41 +116,42 @@ function StockHistory() {
         setLoadingHistory(true);
         setError('');
 
-        const selectedItems =
-          selectedItem === 'all'
-            ? items
-            : items.filter((item) => item.id === selectedItem);
-
-        const historyResults = await Promise.all(
-          selectedItems.map(async (item) => {
-            const [movementData, historyData] = await Promise.all([
-              apiRequest(`/items/${item.id}/movements`),
-              apiRequest(`/items/${item.id}/history`),
-            ]);
-
-            return {
-              movements: (movementData.movements || []).map((movement) => ({
-                ...movement,
-                itemName: item.name,
-                itemSku: item.sku,
-              })),
-              history: (historyData.history || []).map((event) => ({
-                ...event,
-                itemName: item.name,
-                itemSku: item.sku,
-              })),
-            };
-          })
+        const movementResult = await apiRequest(
+          `/items/${selectedItem}/movements`
         );
 
         if (cancelled) return;
 
-        setMovements(historyResults.flatMap((result) => result.movements));
-        setItemTimeline(historyResults.flatMap((result) => result.history));
+        setMovements(movementResult.movements || []);
+
+        // Item audit timeline is Manager-only.
+        // Staff receive their stock movement history.
+        if (isManager) {
+          try {
+            const historyResult = await apiRequest(
+              `/items/${selectedItem}/history`
+            );
+
+            if (!cancelled) {
+              setItemTimeline(historyResult.history || []);
+            }
+          } catch (historyError) {
+            console.error(
+              'Failed to load item audit timeline:',
+              historyError
+            );
+
+            if (!cancelled) {
+              setItemTimeline([]);
+            }
+          }
+        } else {
+          setItemTimeline([]);
+        }
       } catch (err) {
         if (!cancelled) {
-          console.error('Failed to load item history:', err);
-          setError(err.message || 'Failed to load item history.');
+          console.error('Failed to load item movements:', err);
+          setError(err.message || 'Failed to load stock movements.');
           setMovements([]);
           setItemTimeline([]);
         }
@@ -115,12 +167,21 @@ function StockHistory() {
     return () => {
       cancelled = true;
     };
-  }, [selectedItem, items]);
+  }, [selectedItem, isManager]);
+
+  // STRING COMPARISON PREVENTS ID TYPE MISMATCH
+  const selectedItemDetails = items.find(
+    (item) => String(item.id) === String(selectedItem)
+  );
 
   const getLocationName = (locationId) => {
-    if (!locationId) return '—';
+    if (locationId === null || locationId === undefined) {
+      return '—';
+    }
 
-    const location = locations.find((loc) => loc.id === locationId);
+    const location = locations.find(
+      (loc) => String(loc.id) === String(locationId)
+    );
 
     return location?.name || 'Unknown Location';
   };
@@ -149,21 +210,29 @@ function StockHistory() {
     return type || 'Other';
   };
 
-  const getMovementLocation = (movement) => {
-    const type = (movement.movement_type || '').toLowerCase();
+ const getMovementLocation = (movement) => {
+  const type = (movement.movement_type || '').toLowerCase();
 
-    if (type === 'transfer') {
-      return {
-        source: getLocationName(movement.source_location_id),
-        destination: getLocationName(movement.destination_location_id),
-      };
-    }
-
+  if (type === 'transfer') {
     return {
-      source: getLocationName(movement.location_id),
-      destination: null,
+      source:
+        movement.source_location_name ||
+        getLocationName(movement.source_location_id),
+      destination:
+        movement.destination_location_name ||
+        getLocationName(movement.destination_location_id),
     };
+  }
+
+  return {
+    source:
+      movement.location_name ||
+      getLocationName(
+        movement.location_id ?? movement.source_location_id
+      ),
+    destination: null,
   };
+};
 
   const normalizedMovements = useMemo(() => {
     return movements.map((movement) => {
@@ -178,31 +247,28 @@ function StockHistory() {
     });
   }, [movements, locations]);
 
-  const filteredMovements = normalizedMovements.filter((movement) => {
-    const searchText = search.toLowerCase();
+  const filteredMovements = normalizedMovements.filter(
+    (movement) => {
+      const searchText = search.toLowerCase();
 
-    const matchesSearch =
-      (movement.itemName || '').toLowerCase().includes(searchText) ||
-      (movement.itemSku || '').toLowerCase().includes(searchText) ||
-      (movement.reason || '').toLowerCase().includes(searchText);
+      const matchesSearch =
+        (selectedItemDetails?.name || '')
+          .toLowerCase()
+          .includes(searchText) ||
+        (selectedItemDetails?.sku || '')
+          .toLowerCase()
+          .includes(searchText) ||
+        (movement.reason || '')
+          .toLowerCase()
+          .includes(searchText);
 
-    const matchesType =
-      selectedType === 'All' ||
-      movement.displayType === selectedType;
+      const matchesType =
+        selectedType === 'All' ||
+        movement.displayType === selectedType;
 
-    return matchesSearch && matchesType;
-  });
-
-  const filteredTimeline = itemTimeline.filter((event) => {
-    const searchText = search.toLowerCase();
-
-    return (
-      (event.itemName || '').toLowerCase().includes(searchText) ||
-      (event.itemSku || '').toLowerCase().includes(searchText) ||
-      (event.note || '').toLowerCase().includes(searchText) ||
-      (event.field_name || '').toLowerCase().includes(searchText)
-    );
-  });
+      return matchesSearch && matchesType;
+    }
+  );
 
   const getActor = (actorId) => {
     if (!actorId) return 'System';
@@ -229,7 +295,9 @@ function StockHistory() {
       <div className="stock-history-page-header">
         <div>
           <h2>Stock History</h2>
-          <p>Track and review all inventory transactions.</p>
+          <p>
+            Track and review your inventory transactions.
+          </p>
         </div>
 
         <span className="history-total">
@@ -238,80 +306,86 @@ function StockHistory() {
       </div>
 
       {error && (
-        <div className="history-error">
+        <div className="history-error" role="alert">
           {error}
         </div>
       )}
 
-      <div className="item-timeline-section">
-        <div className="timeline-header">
-          <div>
-            <h3>Item Activity Timeline</h3>
-            <p>View the complete history of inventory items.</p>
+      {/* MANAGER-ONLY ITEM AUDIT TIMELINE */}
+      {isManager && (
+        <div className="item-timeline-section">
+          <div className="timeline-header">
+            <div>
+              <h3>Item Activity Timeline</h3>
+              <p>
+                View the complete history of an inventory item.
+              </p>
+            </div>
+
+            <select
+              value={selectedItem}
+              onChange={(e) => setSelectedItem(e.target.value)}
+            >
+              {items.length === 0 && (
+                <option value="">No items available</option>
+              )}
+
+              {items.map((item) => (
+                <option
+                  key={item.id}
+                  value={String(item.id)}
+                >
+                  {item.name} ({item.sku})
+                </option>
+              ))}
+            </select>
           </div>
 
-          <select
-            value={selectedItem}
-            onChange={(e) => setSelectedItem(e.target.value)}
-          >
-            {items.length > 0 ? (
-              <>
-                <option value="all">All Items</option>
+          <div className="item-timeline">
+            {loadingHistory ? (
+              <p>Loading item timeline...</p>
+            ) : itemTimeline.length > 0 ? (
+              itemTimeline.map((event) => (
+                <div
+                  className="timeline-event"
+                  key={event.id}
+                >
+                  <div className="timeline-dot"></div>
 
-                {items.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} ({item.sku})
-                  </option>
-                ))}
-              </>
-            ) : (
-              <option value="">No items available</option>
-            )}
-          </select>
-        </div>
+                  <div className="timeline-event-content">
+                    <div className="timeline-event-top">
+                      <h4>{getTimelineAction(event)}</h4>
+                      <span>
+                        {formatDate(event.created_at)}
+                      </span>
+                    </div>
 
-        <div className="item-timeline">
-          {loadingHistory ? (
-            <p>Loading item timeline...</p>
-          ) : filteredTimeline.length > 0 ? (
-            filteredTimeline.map((event) => (
-              <div className="timeline-event" key={event.id}>
-                <div className="timeline-dot"></div>
+                    <p className="timeline-field">
+                      {event.field_name || 'Event'}:{' '}
+                      {event.old_value ?? '—'} →{' '}
+                      {event.new_value ?? '—'}
+                    </p>
 
-                <div className="timeline-event-content">
-                  <div className="timeline-event-top">
-                    <h4>{getTimelineAction(event)}</h4>
-                    <span>{formatDate(event.created_at)}</span>
+                    <p className="timeline-notes">
+                      {event.note || 'No additional notes.'}
+                    </p>
+
+                    <span className="timeline-actor">
+                      Recorded by: {getActor(event.actor_id)}
+                    </span>
                   </div>
-
-                  <p className="timeline-field">
-                    <strong>{event.itemName} ({event.itemSku})</strong>
-                  </p>
-
-                  <p className="timeline-field">
-                    {event.field_name || 'Event'}:{' '}
-                    {event.old_value ?? '—'} →{' '}
-                    {event.new_value ?? '—'}
-                  </p>
-
-                  <p className="timeline-notes">
-                    {event.note || 'No additional notes.'}
-                  </p>
-
-                  <span className="timeline-actor">
-                    Recorded by: {getActor(event.actor_id)}
-                  </span>
                 </div>
-              </div>
-            ))
-          ) : (
-            <p className="history-empty">
-              No item audit history available.
-            </p>
-          )}
+              ))
+            ) : (
+              <p className="history-empty">
+                No item audit history available.
+              </p>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
+      {/* STOCK MOVEMENT SUMMARY */}
       <div className="history-summary">
         <div className="history-stat">
           <span>Total Movements</span>
@@ -346,6 +420,7 @@ function StockHistory() {
         </div>
       </div>
 
+      {/* MOVEMENT HISTORY TABLE */}
       <div className="history-content">
         <div className="history-toolbar">
           <input
@@ -363,7 +438,31 @@ function StockHistory() {
             <option value="Receipt">Receipt</option>
             <option value="Issue">Issue</option>
             <option value="Transfer">Transfer</option>
-            <option value="Adjustment">Adjustment</option>
+
+            {isManager && (
+              <option value="Adjustment">Adjustment</option>
+            )}
+          </select>
+        </div>
+
+        {/* ITEM SELECTOR FOR STAFF AND MANAGER */}
+        <div className="history-toolbar">
+          <select
+            value={selectedItem}
+            onChange={(e) => setSelectedItem(e.target.value)}
+          >
+            {items.length === 0 && (
+              <option value="">No items available</option>
+            )}
+
+            {items.map((item) => (
+              <option
+                key={item.id}
+                value={String(item.id)}
+              >
+                {item.name} ({item.sku})
+              </option>
+            ))}
           </select>
         </div>
 
@@ -398,11 +497,11 @@ function StockHistory() {
                   <tr key={movement.id}>
                     <td>
                       <div className="history-item-name">
-                        {movement.itemName || 'Unknown Item'}
+                        {selectedItemDetails?.name || 'Unknown Item'}
                       </div>
 
                       <div className="history-item-sku">
-                        {movement.itemSku || '—'}
+                        {selectedItemDetails?.sku || '—'}
                       </div>
                     </td>
 
@@ -427,9 +526,13 @@ function StockHistory() {
                       )}
                     </td>
 
-                    <td>{formatDate(movement.created_at)}</td>
+                    <td>
+                      {formatDate(movement.created_at)}
+                    </td>
 
-                    <td>{getActor(movement.recorded_by)}</td>
+                    <td>
+                      {getActor(movement.recorded_by)}
+                    </td>
                   </tr>
                 ))
               )}

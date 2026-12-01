@@ -524,6 +524,248 @@ let locationParam = null;
 
     
 
+// Get inventory items only for locations assigned to the staff member
+app.get(
+    "/api/staff/items",
+    authenticateToken,
+    authorizeRole("staff"),
+    async (req, res) => {
+        try {
+            const {
+                search = "",
+                category_id,
+                location_id,
+                low_stock = "false",
+                sort_by = "name",
+                sort_order = "asc",
+                page = "1",
+                limit = "100"
+            } = req.query;
+
+            const pageNumber = Math.max(1, parseInt(page, 10) || 1);
+            const pageLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
+            const offset = (pageNumber - 1) * pageLimit;
+
+            const values = [req.user.id];
+            const conditions = ["i.is_archived = FALSE"];
+
+            const addCondition = (condition, value) => {
+                values.push(value);
+                conditions.push(condition.replace("?", `$${values.length}`));
+            };
+
+            if (search.trim()) {
+                values.push(`%${search.trim()}%`);
+                conditions.push(
+                    `(i.name ILIKE $${values.length} OR i.sku ILIKE $${values.length})`
+                );
+            }
+
+            if (category_id) {
+                addCondition("i.category_id = ?", category_id);
+            }
+
+            if (location_id) {
+                addCondition(
+                    `EXISTS (
+                        SELECT 1
+                        FROM stock_by_location sl
+                        WHERE sl.item_id = i.id
+                        AND sl.location_id = ?
+                    )`,
+                    location_id
+                );
+            }
+
+            if (low_stock === "true") {
+                conditions.push("COALESCE(s.total_stock, 0) <= i.reorder_level");
+            }
+
+            const whereClause = conditions.join(" AND ");
+
+            const sortFields = {
+                name: "i.name",
+                on_hand: "COALESCE(s.total_stock, 0)",
+                reorder_level: "i.reorder_level"
+            };
+
+            const sortColumn = sortFields[sort_by] || "i.name";
+            const sortDirection =
+                sort_order.toLowerCase() === "desc" ? "DESC" : "ASC";
+
+            const stockQuery = `
+                WITH assigned_locations AS (
+                    SELECT location_id
+                    FROM user_locations
+                    WHERE user_id = $1
+                ),
+                movement_rows AS (
+                    SELECT
+                        item_id,
+                        location_id,
+                        CASE
+                            WHEN movement_type = 'receipt' THEN quantity
+                            WHEN movement_type = 'issue' THEN -quantity
+                            WHEN movement_type = 'adjustment'
+                                AND adjustment_direction = 'increase'
+                                THEN quantity
+                            WHEN movement_type = 'adjustment'
+                                AND adjustment_direction = 'decrease'
+                                THEN -quantity
+                            ELSE 0
+                        END AS stock_change
+                    FROM stock_movements
+                    WHERE location_id IS NOT NULL
+                    AND movement_type IN ('receipt', 'issue', 'adjustment')
+
+                    UNION ALL
+
+                    SELECT
+                        item_id,
+                        source_location_id AS location_id,
+                        -quantity AS stock_change
+                    FROM stock_movements
+                    WHERE movement_type = 'transfer'
+
+                    UNION ALL
+
+                    SELECT
+                        item_id,
+                        destination_location_id AS location_id,
+                        quantity AS stock_change
+                    FROM stock_movements
+                    WHERE movement_type = 'transfer'
+                ),
+                stock_by_location AS (
+                    SELECT
+                        mr.item_id,
+                        mr.location_id,
+                        SUM(mr.stock_change) AS current_stock
+                    FROM movement_rows mr
+                    INNER JOIN assigned_locations al
+                        ON al.location_id = mr.location_id
+                    GROUP BY mr.item_id, mr.location_id
+                ),
+                item_stock AS (
+                    SELECT
+                        item_id,
+                        SUM(current_stock) AS total_stock,
+                        jsonb_object_agg(
+                            location_id::text,
+                            current_stock
+                        ) AS stock_by_location
+                    FROM stock_by_location
+                    GROUP BY item_id
+                )
+                SELECT
+                    i.id,
+                    i.sku,
+                    i.name,
+                    i.description,
+                    i.uom,
+                    i.reorder_level,
+                    i.category_id,
+                    c.name AS category_name,
+                    COALESCE(s.total_stock, 0) AS on_hand,
+                    COALESCE(s.stock_by_location, '{}'::jsonb)
+                        AS stock_by_location,
+                    i.is_archived,
+                    i.created_at,
+                    i.updated_at
+                FROM items i
+                LEFT JOIN categories c ON c.id = i.category_id
+                LEFT JOIN item_stock s ON s.item_id = i.id
+                WHERE ${whereClause}
+                AND s.item_id IS NOT NULL
+            `;
+
+            const countResult = await pool.query(
+                `WITH assigned_locations AS (
+                    SELECT location_id
+                    FROM user_locations
+                    WHERE user_id = $1
+                ),
+                movement_rows AS (
+                    SELECT item_id, location_id,
+                        CASE
+                            WHEN movement_type = 'receipt' THEN quantity
+                            WHEN movement_type = 'issue' THEN -quantity
+                            WHEN movement_type = 'adjustment'
+                                AND adjustment_direction = 'increase' THEN quantity
+                            WHEN movement_type = 'adjustment'
+                                AND adjustment_direction = 'decrease' THEN -quantity
+                            ELSE 0
+                        END AS stock_change
+                    FROM stock_movements
+                    WHERE location_id IS NOT NULL
+                    AND movement_type IN ('receipt', 'issue', 'adjustment')
+
+                    UNION ALL
+
+                    SELECT item_id, source_location_id, -quantity
+                    FROM stock_movements
+                    WHERE movement_type = 'transfer'
+
+                    UNION ALL
+
+                    SELECT item_id, destination_location_id, quantity
+                    FROM stock_movements
+                    WHERE movement_type = 'transfer'
+                ),
+                stock_by_location AS (
+                    SELECT mr.item_id, mr.location_id,
+                        SUM(mr.stock_change) AS current_stock
+                    FROM movement_rows mr
+                    INNER JOIN assigned_locations al
+                        ON al.location_id = mr.location_id
+                    GROUP BY mr.item_id, mr.location_id
+                ),
+                item_stock AS (
+                    SELECT item_id, SUM(current_stock) AS total_stock
+                    FROM stock_by_location
+                    GROUP BY item_id
+                )
+                SELECT COUNT(*) AS total
+                FROM items i
+                LEFT JOIN categories c ON c.id = i.category_id
+                LEFT JOIN item_stock s ON s.item_id = i.id
+                WHERE ${whereClause}
+                AND s.item_id IS NOT NULL`,
+                values
+            );
+
+            const totalMatches = Number(countResult.rows[0].total);
+
+            const dataValues = [...values, pageLimit, offset];
+
+            const result = await pool.query(
+                `${stockQuery}
+                 ORDER BY ${sortColumn} ${sortDirection}, i.id ASC
+                 LIMIT $${dataValues.length - 1}
+                 OFFSET $${dataValues.length}`,
+                dataValues
+            );
+
+            return res.status(200).json({
+                success: true,
+                total_matches: totalMatches,
+                page: pageNumber,
+                limit: pageLimit,
+                total_pages: Math.ceil(totalMatches / pageLimit),
+                items: result.rows
+            });
+
+        } catch (error) {
+            console.error("Get staff items error:", error.message);
+
+            return res.status(500).json({
+                success: false,
+                message: "Failed to fetch staff inventory items"
+            });
+        }
+    }
+);
+
 
 // Add a new inventory item and record its creation event
 app.post(
@@ -1453,17 +1695,26 @@ app.get("/api/items/:id/movements", authenticateToken, async (req, res) => {
     try {
         const result = await pool.query(
             `SELECT
-                id,
-                item_id,
-                movement_type,
-                quantity,
-                location_id,
-                source_location_id,
-                destination_location_id,
-                reason,
-                recorded_by,
-                created_at
-            FROM stock_movements
+    sm.id,
+    sm.item_id,
+    sm.movement_type,
+    sm.quantity,
+    sm.location_id,
+    sm.source_location_id,
+    sm.destination_location_id,
+    l.name AS location_name,
+    source_loc.name AS source_location_name,
+    destination_loc.name AS destination_location_name,
+    sm.reason,
+    sm.recorded_by,
+    sm.created_at
+FROM stock_movements sm
+LEFT JOIN locations l
+    ON l.id = sm.location_id
+LEFT JOIN locations source_loc
+    ON source_loc.id = sm.source_location_id
+LEFT JOIN locations destination_loc
+    ON destination_loc.id = sm.destination_location_id
 WHERE item_id = $1
 AND (
     $2 = 'manager'

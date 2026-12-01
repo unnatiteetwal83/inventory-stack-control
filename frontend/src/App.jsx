@@ -14,7 +14,6 @@ import { apiRequest } from './api';
 import Login from './Login';
 
 function App() {
-  // STATES
   const [categories, setCategories] = useState([]);
   const [activePage, setActivePage] = useState('Dashboard');
   const [userRole, setUserRole] = useState('Manager');
@@ -25,7 +24,7 @@ function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [isRestoringSession, setIsRestoringSession] = useState(true);
 
-  // RESTORE LOGIN SESSION AFTER REFRESH
+  // RESTORE LOGIN SESSION
   useEffect(() => {
     const restoreSession = async () => {
       const token = localStorage.getItem('inventoryToken');
@@ -58,29 +57,50 @@ function App() {
     restoreSession();
   }, []);
 
-  // LOAD LOCATIONS FROM DATABASE AFTER LOGIN
+  // LOAD LOCATIONS AFTER LOGIN AND WHEN OPENING A PAGE THAT USES THEM
   useEffect(() => {
     if (!isLoggedIn) return;
 
+    const pagesUsingLocations = [
+      'Inventory',
+      'Locations',
+      'Stock Management',
+      'Stock History',
+    ];
+
+    // Fetch once after login, then retry when the user opens a location-based page.
     const loadLocations = async () => {
       try {
         const data = await apiRequest('/locations');
-        setLocations(data.locations || []);
+
+        if (Array.isArray(data.locations)) {
+          setLocations(data.locations);
+        } else {
+          console.error('Locations API returned an unexpected response:', data);
+        }
       } catch (error) {
-        console.error('Failed to load locations:', error);
+        // Keep the last successfully loaded locations instead of clearing the shared state.
+        console.error('Failed to load locations from /api/locations:', error);
       }
     };
 
-    loadLocations();
-  }, [isLoggedIn]);
+    if (activePage === 'Dashboard' || pagesUsingLocations.includes(activePage)) {
+      loadLocations();
+    }
+  }, [isLoggedIn, activePage]);
 
-  // LOAD INVENTORY ITEMS FROM DATABASE AFTER LOGIN
+  // LOAD ITEMS BASED ON USER ROLE
   useEffect(() => {
-    if (!isLoggedIn || userRole !== 'Manager') return;
+    if (!isLoggedIn) return;
 
     const loadItems = async () => {
       try {
-        const data = await apiRequest('/items?limit=100');
+        const endpoint =
+          userRole === 'Manager'
+            ? '/items?limit=100'
+            : '/staff/items';
+
+        const data = await apiRequest(endpoint);
 
         const formattedItems = (data.items || []).map((item) => ({
           id: item.id,
@@ -91,13 +111,15 @@ function App() {
           reorderLevel: Number(item.reorder_level || 0),
           category: item.category_name || '',
           categoryId: item.category_id,
-          onHand: Number(item.on_hand || 0),
+          onHand: Number(item.on_hand || item.onHand || 0),
+          stockByLocation: item.stock_by_location || item.stockByLocation || {},
           archived: item.is_archived,
         }));
 
         setItems(formattedItems);
       } catch (error) {
         console.error('Failed to load inventory items:', error);
+        setItems([]);
       }
     };
 
@@ -132,6 +154,8 @@ function App() {
           : 'Staff'
       );
 
+      setItems([]);
+      setLocations([]);
       setActivePage('Dashboard');
       setIsLoggedIn(true);
     } catch (error) {
@@ -140,7 +164,19 @@ function App() {
     }
   };
 
-  // NAVIGATION MENU
+  // LOGOUT FUNCTION
+  const handleLogout = () => {
+    localStorage.removeItem('inventoryToken');
+    setCurrentUser(null);
+    setIsLoggedIn(false);
+    setActivePage('Dashboard');
+    setUserRole('Manager');
+    setItems([]);
+    setLocations([]);
+    setCategories([]);
+  };
+
+  // ROLE-BASED NAVIGATION
   const menuItems =
     userRole === 'Manager'
       ? [
@@ -154,23 +190,17 @@ function App() {
         ]
       : [
           { icon: '⌂', label: 'Dashboard' },
+          { icon: '⌖', label: 'Locations' },
           { icon: '⇄', label: 'Stock Management' },
           { icon: '◷', label: 'Stock History' },
         ];
 
-  const stats = [
-    { label: 'Total Products', value: '--', icon: '▤', color: 'pink' },
-    { label: 'Categories', value: '--', icon: '▦', color: 'purple' },
-    { label: 'Low Stock Items', value: '--', icon: '⚠', color: 'blue' },
-    { label: 'Total Stock Value', value: '--', icon: '₹', color: 'mint' },
-  ];
-
-  // WAIT WHILE SESSION IS RESTORING
+  // WAIT FOR SESSION RESTORATION
   if (isRestoringSession) {
     return <div>Restoring session...</div>;
   }
 
-  // SHOW LOGIN PAGE
+  // LOGIN PAGE
   if (!isLoggedIn) {
     return <Login onLogin={handleLogin} />;
   }
@@ -178,7 +208,6 @@ function App() {
   // MAIN APPLICATION
   return (
     <div className="app">
-      {/* TOP NAVIGATION */}
       <nav className="main-navigation">
         <div className="brand">
           <span className="brand-icon">✦</span>
@@ -214,12 +243,10 @@ function App() {
           <div className="user-avatar">
             {currentUser?.name?.charAt(0).toUpperCase() || 'U'}
           </div>
-
           <span>{currentUser?.name || 'User'}</span>
         </div>
       </nav>
 
-      {/* MAIN DASHBOARD */}
       <main className="main-content">
         <header className="topbar">
           <div>
@@ -238,24 +265,16 @@ function App() {
             <button
               type="button"
               className="logout-btn"
-              onClick={() => {
-                localStorage.removeItem('inventoryToken');
-                setCurrentUser(null);
-                setIsLoggedIn(false);
-                setActivePage('Dashboard');
-                setUserRole('Manager');
-                setItems([]);
-                setLocations([]);
-              }}
+              onClick={handleLogout}
             >
               Logout
             </button>
           </div>
         </header>
 
-        {/* ROLE-BASED ACCESS */}
+        {/* RESTRICT MANAGER-ONLY PAGES */}
         {userRole === 'Staff' &&
-        ['Inventory', 'Categories', 'Locations', 'Low Stock Alerts'].includes(activePage) ? (
+        ['Inventory', 'Categories', 'Low Stock Alerts'].includes(activePage) ? (
           <section className="dashboard-panel">
             <div className="panel-heading">
               <div>
@@ -298,9 +317,14 @@ function App() {
             items={items}
             setItems={setItems}
             locations={locations}
+            userRole={userRole}
           />
         ) : activePage === 'Stock History' ? (
-          <StockHistory />
+          <StockHistory
+            userRole={userRole}
+            items={items}
+            locations={locations}
+          />
         ) : activePage === 'Low Stock Alerts' ? (
           <LowStockAlerts
             onDismiss={() =>
@@ -324,7 +348,6 @@ function App() {
           </section>
         )}
 
-        {/* FOOTER */}
         <footer className="footer">
           <p>InventoryPro · Inventory Management System</p>
           <p>Made with care ✦</p>
