@@ -18,21 +18,38 @@ function App() {
   const [items, setItems] = useState([]);
   const [locations, setLocations] = useState([]);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-const handleLogin = ({ email, password }) => {
-  const normalizedEmail = email.trim().toLowerCase();
+const [currentUser, setCurrentUser] = useState(null);
+ const handleLogin = async ({ email, password }) => {
+  try {
+    const response = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ email, password }),
+    });
 
-  if (!password) return;
+    const data = await response.json();
 
-  if (normalizedEmail === 'manager@inventorypro.com') {
-    setUserRole('Manager');
+    if (!response.ok || !data.success) {
+      alert(data.message || 'Login failed');
+      return;
+    }
+
+    localStorage.setItem('inventoryToken', data.token);
+
+    setCurrentUser(data.user);
+    setUserRole(
+      data.user.role.toLowerCase() === 'manager'
+        ? 'Manager'
+        : 'Staff'
+    );
     setActivePage('Dashboard');
     setIsLoggedIn(true);
-  } else if (normalizedEmail === 'staff@inventorypro.com') {
-    setUserRole('Staff');
-    setActivePage('Dashboard');
-    setIsLoggedIn(true);
-  } else {
-    alert('Invalid demo email. Please try again.');
+
+  } catch (error) {
+    console.error('Login error:', error);
+    alert('Unable to connect to the server. Please try again.');
   }
 };
   const menuItems =
@@ -101,8 +118,10 @@ return (
   </div>
 
   <div className="navigation-user">
-    <div className="user-avatar">A</div>
-    <span>Administrator</span>
+    <div className="user-avatar">
+  {currentUser?.name?.charAt(0).toUpperCase() || 'U'}
+</div>
+<span>{currentUser?.name || 'User'}</span>
   </div>
 </nav>
 
@@ -125,29 +144,7 @@ return (
 
          
 <div className="topbar-actions">
-  <div className="role-switcher">
-    <button
-      type="button"
-      onClick={() => {
-        setUserRole('Manager');
-        setActivePage('Dashboard');
-      }}
-      className={userRole === 'Manager' ? 'active' : ''}
-    >
-      Manager
-    </button>
-
-    <button
-      type="button"
-      onClick={() => {
-        setUserRole('Staff');
-        setActivePage('Dashboard');
-      }}
-      className={userRole === 'Staff' ? 'active' : ''}
-    >
-      Staff
-    </button>
-  </div>
+  
 
 
   
@@ -155,6 +152,8 @@ return (
   type="button"
   className="logout-btn"
   onClick={() => {
+    localStorage.removeItem('inventoryToken');
+    setCurrentUser(null);
     setIsLoggedIn(false);
     setActivePage('Dashboard');
     setUserRole('Manager');

@@ -1,5 +1,5 @@
-
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { apiRequest } from './api';
 import './Categories.css';
 
 function Categories({ categories, setCategories }) {
@@ -8,7 +8,19 @@ function Categories({ categories, setCategories }) {
   const [showArchived, setShowArchived] = useState(false);
   const [categoryName, setCategoryName] = useState('');
   const [description, setDescription] = useState('');
+useEffect(() => {
+  const loadCategories = async () => {
+    try {
+      const data = await apiRequest('/categories');
+      setCategories(data.categories || []);
+    } catch (error) {
+      console.error('Failed to load categories:', error);
+      alert(error.message || 'Unable to load categories');
+    }
+  };
 
+  loadCategories();
+}, [setCategories]);
   const visibleCategories = categories.filter((category) =>
     showArchived ? category.archived : !category.archived
   );
@@ -20,47 +32,58 @@ function Categories({ categories, setCategories }) {
     setDescription('');
   };
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
+ const handleSubmit = async (e) => {
+  e.preventDefault();
 
-    const trimmedName = categoryName.trim();
+  const trimmedName = categoryName.trim();
 
-    if (!trimmedName) return;
+  if (!trimmedName) return;
 
-    const duplicate = categories.some(
-      (category) =>
-        category.name.toLowerCase() === trimmedName.toLowerCase() &&
-        category.id !== editingId
+  const duplicate = categories.some(
+    (category) =>
+      category.name.toLowerCase() === trimmedName.toLowerCase() &&
+      category.id !== editingId
+  );
+
+  if (duplicate) {
+    alert('This category already exists.');
+    return;
+  }
+
+  // Existing edit functionality is kept for now
+  if (editingId !== null) {
+    setCategories((prev) =>
+      prev.map((category) =>
+        category.id === editingId
+          ? { ...category, name: trimmedName, description }
+          : category
+      )
     );
 
-    if (duplicate) {
-      alert('This category already exists.');
-      return;
-    }
-
-    if (editingId !== null) {
-      setCategories((prev) =>
-        prev.map((category) =>
-          category.id === editingId
-            ? { ...category, name: trimmedName, description }
-            : category
-        )
-      );
-    } else {
-      setCategories((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          name: trimmedName,
-          description,
-          archived: false,
-        },
-      ]);
-    }
-
     closeForm();
-  };
+    return;
+  }
 
+  try {
+    const data = await apiRequest('/categories', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: trimmedName,
+      }),
+    });
+
+    setCategories((prev) => [
+      ...prev,
+      data.category,
+    ]);
+
+    alert('Category created successfully!');
+    closeForm();
+  } catch (error) {
+    console.error('Create category error:', error);
+    alert(error.message || 'Failed to create category');
+  }
+};
   const handleEdit = (category) => {
     setEditingId(category.id);
     setCategoryName(category.name);

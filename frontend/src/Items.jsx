@@ -1,5 +1,6 @@
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { apiRequest } from './api';
 import './Items.css';
 
 function Items({ items, setItems,locations,categories }) {
@@ -27,6 +28,42 @@ const [importReport, setImportReport] = useState(null);
   };
 
   const [form, setForm] = useState(emptyForm);
+
+useEffect(() => {
+  let isMounted = true;
+
+  const loadItems = async () => {
+    try {
+      const data = await apiRequest('/items?limit=100')
+
+      if (isMounted) {
+        const formattedItems = (data.items || []).map((item) => ({
+          id: item.id,
+          sku: item.sku,
+          name: item.name,
+          description: item.description || '',
+          unit: item.uom,
+          reorderLevel: item.reorder_level,
+          category: item.category_name || '',
+          categoryId: item.category_id,
+          onHand: Number(item.on_hand || 0),
+          archived: item.is_archived,
+        }));
+
+        setItems(formattedItems);
+      }
+    } catch (error) {
+      console.error('Failed to load items:', error);
+      alert(error.message || 'Unable to load inventory items');
+    }
+  };
+
+  loadItems();
+
+  return () => {
+    isMounted = false;
+  };
+}, [setItems]);
 
   const visibleItems = items.filter((item) => {
   if (archiveFilter === 'Active') return !item.archived;
@@ -98,45 +135,75 @@ const matchesStock =
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
+ 
+const handleSubmit = async (e) => {
+  e.preventDefault();
 
-    const duplicateSku = items.some(
-      (item) =>
-        item.sku.toLowerCase() === form.sku.trim().toLowerCase() &&
-        item.id !== editingId
+  const duplicateSku = items.some(
+    (item) =>
+      item.sku.toLowerCase() === form.sku.trim().toLowerCase() &&
+      item.id !== editingId
+  );
+
+  if (duplicateSku) {
+    alert('SKU already exists. Please use a unique SKU.');
+    return;
+  }
+
+  // Edit functionality will be connected separately
+  if (editingId !== null) {
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === editingId ? { ...item, ...form } : item
+      )
     );
+  } else {
+    try {
+      const selectedCategory = categories.find(
+        (category) => category.name === form.category
+      );
 
-    if (duplicateSku) {
-      alert('SKU already exists. Please use a unique SKU.');
+      await apiRequest('/items', {
+        method: 'POST',
+        body: JSON.stringify({
+          sku: form.sku.trim(),
+          name: form.name.trim(),
+          description: form.description.trim(),
+          uom: form.unit.trim(),
+          category_id: selectedCategory?.id || null,
+          reorder_level: Number(form.reorderLevel),
+        }),
+      });
+
+      const data = await apiRequest('/items');
+
+      const formattedItems = (data.items || []).map((item) => ({
+        id: item.id,
+        sku: item.sku,
+        name: item.name,
+        description: item.description || '',
+        unit: item.uom,
+        reorderLevel: item.reorder_level,
+        category: item.category_name || '',
+        categoryId: item.category_id,
+        onHand: Number(item.on_hand || 0),
+        archived: item.is_archived,
+      }));
+
+      setItems(formattedItems);
+      alert('Inventory item added successfully!');
+    } catch (error) {
+      console.error('Add item error:', error);
+      alert(error.message || 'Failed to add inventory item');
       return;
     }
+  }
 
-    if (editingId !== null) {
-      setItems((prev) =>
-        prev.map((item) =>
-          item.id === editingId
-            ? { ...item, ...form }
-            : item
-        )
-      );
-    } else {
-      setItems((prev) => [
-        ...prev,
-        {
-          ...form,
-          id: Date.now(),
-          onHand: 0,
-          archived: false,
-        },
-      ]);
-    }
-
-    setForm(emptyForm);
-    setEditingId(null);
-    setShowForm(false);
-    setCurrentPage(1);
-  };
+  setForm(emptyForm);
+  setEditingId(null);
+  setShowForm(false);
+  setCurrentPage(1);
+};
 
   const handleEdit = (item) => {
     setForm({
