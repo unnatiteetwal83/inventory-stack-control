@@ -11,7 +11,7 @@ import StockManagement from './StockManagement';
 import StockHistory from './StockHistory';
 import LowStockAlerts from './LowStockAlerts';
 import { apiRequest } from './api';
-import Login from './Login';
+import Login from './login.jsx';
 
 function App() {
   const [categories, setCategories] = useState([]);
