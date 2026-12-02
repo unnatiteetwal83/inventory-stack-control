@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react';
 import { apiRequest } from './api';
 
@@ -17,18 +16,15 @@ function ManagerDashboard() {
       setError('');
 
       try {
-        const [dashboardData, itemsData, alertsData] =
-          await Promise.all([
-            apiRequest('/dashboard'),
-            apiRequest('/items?limit=100'),
-            apiRequest('/alerts/low-stock'),
-          ]);
+        const [dashboardData, alertsData] = await Promise.all([
+          apiRequest('/dashboard'),
+          apiRequest('/alerts/low-stock'),
+        ]);
 
         if (cancelled) return;
 
         setDashboard(dashboardData);
 
-        const items = itemsData.items || [];
         const alerts = alertsData.alerts || [];
 
         setLowStockItems(
@@ -42,46 +38,27 @@ function ManagerDashboard() {
           }))
         );
 
-        // Load actual movement history for inventory items.
-        const movementResults = await Promise.allSettled(
-          items.map(async (item) => {
-            const data = await apiRequest(
-              `/items/${item.id}/movements`
-            );
-
-            return (data.movements || []).map((movement) => ({
-              id: movement.id,
-              item: item.name,
-              sku: item.sku,
-              type: movement.movement_type,
-              quantity: Number(movement.quantity || 0),
-              sourceLocationId:
-                movement.source_location_id || movement.location_id,
-              destinationLocationId:
-                movement.destination_location_id,
-              locationId: movement.location_id,
-              dateValue: movement.created_at,
-              date: movement.created_at
-                ? new Date(movement.created_at).toLocaleString()
-                : '—',
-              actor: 'Recorded',
-            }));
+        // Recent movements are now included in the dashboard API response.
+        const movements = (dashboardData.recent_movements || []).map(
+          (movement) => ({
+            id: movement.id,
+            item: movement.item_name,
+            sku: movement.sku,
+            type: movement.movement_type,
+            quantity: Number(movement.quantity || 0),
+            sourceLocationId:
+              movement.source_location_id || movement.location_id,
+            destinationLocationId: movement.destination_location_id,
+            locationId: movement.location_id,
+            dateValue: movement.created_at,
+            date: movement.created_at
+              ? new Date(movement.created_at).toLocaleString()
+              : '—',
+            actor: 'Recorded',
           })
         );
 
-        if (cancelled) return;
-
-        const allMovements = movementResults
-          .filter((result) => result.status === 'fulfilled')
-          .flatMap((result) => result.value)
-          .sort(
-            (a, b) =>
-              new Date(b.dateValue).getTime() -
-              new Date(a.dateValue).getTime()
-          )
-          .slice(0, 4);
-
-        setRecentMovements(allMovements);
+        setRecentMovements(movements);
       } catch (err) {
         if (!cancelled) {
           console.error('Dashboard loading error:', err);

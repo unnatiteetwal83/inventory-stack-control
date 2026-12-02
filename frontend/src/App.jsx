@@ -1,15 +1,16 @@
-
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import './App.css';
 
-import ManagerDashboard from './ManagerDashboard';
-import StaffDashboard from './StaffDashboard';
-import Items from './Items';
-import Categories from './Categories';
-import Locations from './Locations';
-import StockManagement from './StockManagement';
-import StockHistory from './StockHistory';
-import LowStockAlerts from './LowStockAlerts';
+// Load page components only when the user opens them.
+const ManagerDashboard = lazy(() => import('./ManagerDashboard'));
+const StaffDashboard = lazy(() => import('./StaffDashboard'));
+const Items = lazy(() => import('./Items'));
+const Categories = lazy(() => import('./Categories'));
+const Locations = lazy(() => import('./Locations'));
+const StockManagement = lazy(() => import('./StockManagement'));
+const StockHistory = lazy(() => import('./StockHistory'));
+const LowStockAlerts = lazy(() => import('./LowStockAlerts'));
+
 import { apiRequest } from './api';
 import Login from './login.jsx';
 
@@ -23,6 +24,8 @@ function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
   const [isRestoringSession, setIsRestoringSession] = useState(true);
+
+  const locationsLoaded = useRef(false);
 
   // RESTORE LOGIN SESSION
   useEffect(() => {
@@ -57,36 +60,42 @@ function App() {
     restoreSession();
   }, []);
 
-  // LOAD LOCATIONS AFTER LOGIN AND WHEN OPENING A PAGE THAT USES THEM
+  // LOAD LOCATIONS ONCE WHEN A LOCATION-BASED PAGE IS FIRST OPENED
   useEffect(() => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn || locationsLoaded.current) return;
 
     const pagesUsingLocations = [
+      'Dashboard',
       'Inventory',
       'Locations',
       'Stock Management',
       'Stock History',
     ];
 
-    // Fetch once after login, then retry when the user opens a location-based page.
+    if (!pagesUsingLocations.includes(activePage)) return;
+
     const loadLocations = async () => {
       try {
         const data = await apiRequest('/locations');
 
         if (Array.isArray(data.locations)) {
           setLocations(data.locations);
+          locationsLoaded.current = true;
         } else {
-          console.error('Locations API returned an unexpected response:', data);
+          console.error(
+            'Locations API returned an unexpected response:',
+            data
+          );
         }
       } catch (error) {
-        // Keep the last successfully loaded locations instead of clearing the shared state.
-        console.error('Failed to load locations from /api/locations:', error);
+        console.error(
+          'Failed to load locations from /api/locations:',
+          error
+        );
       }
     };
 
-    if (activePage === 'Dashboard' || pagesUsingLocations.includes(activePage)) {
-      loadLocations();
-    }
+    loadLocations();
   }, [isLoggedIn, activePage]);
 
   // LOAD ITEMS BASED ON USER ROLE
@@ -112,7 +121,8 @@ function App() {
           category: item.category_name || '',
           categoryId: item.category_id,
           onHand: Number(item.on_hand || item.onHand || 0),
-          stockByLocation: item.stock_by_location || item.stockByLocation || {},
+          stockByLocation:
+            item.stock_by_location || item.stockByLocation || {},
           archived: item.is_archived,
         }));
 
@@ -156,6 +166,7 @@ function App() {
 
       setItems([]);
       setLocations([]);
+      locationsLoaded.current = false;
       setActivePage('Dashboard');
       setIsLoggedIn(true);
     } catch (error) {
@@ -173,6 +184,7 @@ function App() {
     setUserRole('Manager');
     setItems([]);
     setLocations([]);
+    locationsLoaded.current = false;
     setCategories([]);
   };
 
@@ -272,81 +284,94 @@ function App() {
           </div>
         </header>
 
-        {/* RESTRICT MANAGER-ONLY PAGES */}
-        {userRole === 'Staff' &&
-        ['Inventory', 'Categories', 'Low Stock Alerts'].includes(activePage) ? (
-          <section className="dashboard-panel">
-            <div className="panel-heading">
-              <div>
-                <h2>Access Restricted</h2>
-                <p>You don't have permission to access this page.</p>
+        <Suspense
+          fallback={
+            <section className="dashboard-panel">
+              <div className="panel-heading">
+                <h2>Loading page...</h2>
               </div>
-            </div>
+            </section>
+          }
+        >
+          {/* RESTRICT MANAGER-ONLY PAGES */}
+          {userRole === 'Staff' &&
+          ['Inventory', 'Categories', 'Low Stock Alerts'].includes(
+            activePage
+          ) ? (
+            <section className="dashboard-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>Access Restricted</h2>
+                  <p>You don't have permission to access this page.</p>
+                </div>
+              </div>
 
-            <div className="stock-empty">
-              <div className="stock-empty-icon">🔒</div>
-              <h3>Manager Access Required</h3>
-              <p>Please contact your manager for access.</p>
-            </div>
-          </section>
-        ) : activePage === 'Dashboard' ? (
-          userRole === 'Manager' ? (
-            <ManagerDashboard />
+              <div className="stock-empty">
+                <div className="stock-empty-icon">🔒</div>
+                <h3>Manager Access Required</h3>
+                <p>Please contact your manager for access.</p>
+              </div>
+            </section>
+          ) : activePage === 'Dashboard' ? (
+            userRole === 'Manager' ? (
+              <ManagerDashboard />
+            ) : (
+              <StaffDashboard onNavigate={setActivePage} />
+            )
+          ) : activePage === 'Inventory' ? (
+            <Items
+              items={items}
+              setItems={setItems}
+              locations={locations}
+              categories={categories}
+            />
+          ) : activePage === 'Categories' ? (
+            <Categories
+              categories={categories}
+              setCategories={setCategories}
+            />
+          ) : activePage === 'Locations' ? (
+            <Locations
+              locations={locations}
+              setLocations={setLocations}
+              userRole={userRole}
+            />
+          ) : activePage === 'Stock Management' ? (
+            <StockManagement
+              items={items}
+              setItems={setItems}
+              locations={locations}
+              userRole={userRole}
+            />
+          ) : activePage === 'Stock History' ? (
+            <StockHistory
+              userRole={userRole}
+              items={items}
+              locations={locations}
+            />
+          ) : activePage === 'Low Stock Alerts' ? (
+            <LowStockAlerts
+              onDismiss={() =>
+                setLowStockCount((prev) => Math.max(0, prev - 1))
+              }
+            />
           ) : (
-            <StaffDashboard onNavigate={setActivePage} />
-          )
-        ) : activePage === 'Inventory' ? (
-          <Items
-            items={items}
-            setItems={setItems}
-            locations={locations}
-            categories={categories}
-          />
-        ) : activePage === 'Categories' ? (
-          <Categories
-            categories={categories}
-            setCategories={setCategories}
-          />
-        ) : activePage === 'Locations' ? (
-          <Locations
-            locations={locations}
-            setLocations={setLocations}
-          />
-        ) : activePage === 'Stock Management' ? (
-          <StockManagement
-            items={items}
-            setItems={setItems}
-            locations={locations}
-            userRole={userRole}
-          />
-        ) : activePage === 'Stock History' ? (
-          <StockHistory
-            userRole={userRole}
-            items={items}
-            locations={locations}
-          />
-        ) : activePage === 'Low Stock Alerts' ? (
-          <LowStockAlerts
-            onDismiss={() =>
-              setLowStockCount((prev) => Math.max(0, prev - 1))
-            }
-          />
-        ) : (
-          <section className="dashboard-panel">
-            <div className="panel-heading">
-              <div>
-                <h2>{activePage}</h2>
-                <p>Manage your {activePage.toLowerCase()} here.</p>
+            <section className="dashboard-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>{activePage}</h2>
+                  <p>Manage your {activePage.toLowerCase()} here.</p>
+                </div>
               </div>
-            </div>
 
-            <div className="stock-empty">
-              <div className="stock-empty-icon">✦</div>
-              <h3>{activePage} page is ready</h3>
-              <p>We will build this section next.</p>
-            </div>
-          </section>
-        )}
+              <div className="stock-empty">
+                <div className="stock-empty-icon">✦</div>
+                <h3>{activePage} page is ready</h3>
+                <p>We will build this section next.</p>
+              </div>
+            </section>
+          )}
+        </Suspense>
 
         <footer className="footer">
           <p>InventoryPro · Inventory Management System</p>
